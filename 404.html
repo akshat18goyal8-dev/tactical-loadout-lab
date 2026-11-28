@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Redirecting — TACTICAL LOADOUT LAB</title>
+    <script>
+      (function () {
+        var path = window.location.pathname;
+        var hash = window.location.hash || '#/';
+        var base = path.replace(/\/[^/]*$/, '/');
+        window.location.replace(base + hash);
+      })();
+    </script>
+  </head>
+  <body style="background:#08090c;color:#f8fafc;font-family:sans-serif;padding:2rem;">
+    Redirecting to TACTICAL LOADOUT LAB...
+  </body>
+</html>
