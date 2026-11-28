@@ -1,11 +1,12 @@
 import type { TacticalLineup } from '../types/lab'
-import type { ChallengeRecord } from '../types/roulette'
+import type { ChallengeRecord, SavedTeamComp } from '../types/roulette'
 
 const KEYS = {
   HISTORY: 'tll_challenge_history_v1',
   FAV_AGENTS: 'tll_fav_agents_v1',
   FAV_WEAPONS: 'tll_fav_weapons_v1',
   USER_LINEUPS: 'tll_user_lineups_v1',
+  SAVED_COMPS: 'tll_saved_comps_v1',
   SETTINGS: 'tll_app_settings_v1',
 }
 
@@ -93,6 +94,22 @@ export function getUserLineups(): TacticalLineup[] {
 export function addUserLineup(lineup: TacticalLineup): TacticalLineup[] {
   const next = [lineup, ...getUserLineups()]
   writeJson(KEYS.USER_LINEUPS, next)
+  return next
+}
+
+export function getSavedComps(): SavedTeamComp[] {
+  return readJson<SavedTeamComp[]>(KEYS.SAVED_COMPS, [])
+}
+
+export function saveTeamComp(comp: SavedTeamComp): SavedTeamComp[] {
+  const next = [comp, ...getSavedComps().filter((c) => c.id !== comp.id)].slice(0, 30)
+  writeJson(KEYS.SAVED_COMPS, next)
+  return next
+}
+
+export function deleteTeamComp(id: string): SavedTeamComp[] {
+  const next = getSavedComps().filter((c) => c.id !== id)
+  writeJson(KEYS.SAVED_COMPS, next)
   return next
 }
 

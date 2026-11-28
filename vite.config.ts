@@ -16,6 +16,12 @@ export default defineConfig({
           motion: ['framer-motion'],
           supabase: ['@supabase/supabase-js'],
           'fallback-data': ['./src/data/fallbackSnapshot.json'],
+          'tactical-data': [
+            './src/data/lineupsData.ts',
+            './src/data/sentinelSetupsData.ts',
+            './src/data/mapStrategiesData.ts',
+            './src/data/agentMeta.ts',
+          ],
         },
       },
     },

@@ -283,17 +283,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => handleJump('/roulette')}
+                      onClick={() => handleJump('/roulette?tab=five-stack')}
                       className="p-2.5 rounded-lg bg-white/5 hover:bg-white/10 text-left text-slate-200 cursor-pointer"
                     >
-                      Random Round Roulette
+                      Balanced 5-Stack Builder
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleJump('/lab?tab=academy')}
+                      onClick={() => handleJump('/lab?tab=sentinels')}
                       className="p-2.5 rounded-lg bg-white/5 hover:bg-white/10 text-left text-slate-200 cursor-pointer"
                     >
-                      Agent Academy ({db.agents.length})
+                      Sentinel Setup Academy
                     </button>
                     <button
                       type="button"
@@ -304,10 +304,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleJump('/lab?tab=weapons')}
+                      onClick={() => handleJump('/lab?tab=editor')}
                       className="p-2.5 rounded-lg bg-white/5 hover:bg-white/10 text-left text-slate-200 cursor-pointer"
                     >
-                      Weapon Lab ({db.weapons.length - 1})
+                      Screenshot Studio Editor
                     </button>
                   </div>
                 </div>

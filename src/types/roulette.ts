@@ -83,3 +83,51 @@ export interface ChallengeRecord {
   }
   metadata?: Record<string, string | number | boolean>
 }
+
+export type CompPresetId =
+  | 'standard'
+  | 'double-initiator'
+  | 'double-controller'
+  | 'double-sentinel'
+  | 'custom'
+
+export type TeamStrategyBias =
+  | 'Balanced Flex'
+  | 'Aggressive Dive'
+  | 'Default Control'
+  | 'Double Trap Anchor'
+  | 'Retake Heavy'
+
+export interface CompPresetSpec {
+  id: CompPresetId
+  label: string
+  shortLabel: string
+  description: string
+  targets: Record<'Controller' | 'Sentinel' | 'Initiator' | 'Duelist', number>
+}
+
+export interface BalancedPlayerSlot {
+  playerName: string
+  preferredRole: 'Any' | 'Controller' | 'Sentinel' | 'Initiator' | 'Duelist'
+  locked: boolean
+  agent: import('./game').Agent
+  fitReason?: string
+}
+
+export interface SavedTeamComp {
+  id: string
+  createdAt: string
+  name: string
+  presetId: CompPresetId
+  mapName: string
+  strategyBias: TeamStrategyBias
+  score: number
+  grade: string
+  slots: {
+    playerName: string
+    preferredRole: 'Any' | 'Controller' | 'Sentinel' | 'Initiator' | 'Duelist'
+    locked: boolean
+    agentName: string
+    agentRole: string
+  }[]
+}

@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeftRight, CheckCircle2, Crosshair, Heart, Layers, ShieldAlert, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowLeftRight, CheckCircle2, Crosshair, FolderOpen, Heart, Layers, ShieldAlert, Sparkles } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
 import { analyzeTeamComposition } from '../../services/loadoutEngine'
+import { getSavedComps } from '../../services/storage'
 import type { Agent, Weapon } from '../../types/game'
 import { RoleBadge, TacticalCard } from '../layout/TacticalCard'
 import { SafeImage } from '../shared/SafeImage'
@@ -9,8 +11,21 @@ import { SafeImage } from '../shared/SafeImage'
 /* ===================== E. TEAM COMPOSITION & SYNERGY ===================== */
 export function TeamSynergyPanel() {
   const { db } = useGameData()
+  const [searchParams] = useSearchParams()
+  const savedComps = useMemo(() => getSavedComps(), [])
   const [selectedNames, setSelectedNames] = useState<string[]>(['Jett', 'Sova', 'Omen', 'Killjoy', 'Phoenix'])
   const [selectedMapName, setSelectedMapName] = useState(db.maps[0]?.displayName || 'Ascent')
+
+  useEffect(() => {
+    const compId = searchParams.get('compId')
+    if (compId) {
+      const found = getSavedComps().find((c) => c.id === compId)
+      if (found && found.slots.length === 5) {
+        setSelectedNames(found.slots.map((s) => s.agentName))
+        if (found.mapName) setSelectedMapName(found.mapName)
+      }
+    }
+  }, [searchParams])
 
   const selectedAgents: Agent[] = useMemo(
     () => selectedNames.map((n, idx) => db.agents.find((a) => a.displayName === n) ?? db.agents[idx]),
@@ -54,6 +69,28 @@ export function TeamSynergyPanel() {
             {report.grade} • {report.score}/100
           </span>
         </div>
+
+        {savedComps.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
+            <span className="inline-flex items-center gap-1.5 font-mono-tactical uppercase text-slate-400">
+              <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+              Load Saved 5-Stack:
+            </span>
+            {savedComps.slice(0, 5).map((comp) => (
+              <button
+                key={comp.id}
+                type="button"
+                onClick={() => {
+                  setSelectedNames(comp.slots.map((s) => s.agentName))
+                  if (comp.mapName) setSelectedMapName(comp.mapName)
+                }}
+                className="px-2.5 py-1 rounded bg-white/5 hover:bg-cyan-500/15 border border-white/10 text-slate-200 cursor-pointer"
+              >
+                {comp.name} ({comp.mapName})
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {selectedAgents.map((ag, idx) => (

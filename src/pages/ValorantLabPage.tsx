@@ -1,16 +1,29 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BookOpen, Compass, Crosshair, FlaskConical, Layers, MapPin, Sparkles, Zap } from 'lucide-react'
+import { BookOpen, Compass, Crosshair, FlaskConical, ImagePlus, Layers, MapPin, Shield, Sparkles, Zap } from 'lucide-react'
 import { AgentAcademyPanel, AbilityLabPanel, NewAgentLearningPanel } from '../components/lab/AcademyAndAbilityPanels'
+import { AnnotatedScreenshotEditor } from '../components/lab/AnnotatedScreenshotEditor'
 import { LineupLibraryPanel, MapStrategiesPanel } from '../components/lab/LineupsAndMapsPanels'
+import { SentinelAcademyPanel } from '../components/lab/SentinelAcademyPanel'
 import { TeamSynergyPanel, WeaponLabPanel } from '../components/lab/SynergyAndWeaponPanels'
 
-type LabTab = 'academy' | 'abilities' | 'lineups' | 'maps' | 'synergy' | 'weapons' | 'new-agents'
+type LabTab =
+  | 'academy'
+  | 'abilities'
+  | 'lineups'
+  | 'sentinels'
+  | 'editor'
+  | 'maps'
+  | 'synergy'
+  | 'weapons'
+  | 'new-agents'
 
 const TABS: { id: LabTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'academy', label: 'Agent Academy', icon: BookOpen },
   { id: 'abilities', label: 'Ability Lab', icon: Zap },
   { id: 'lineups', label: 'Lineup Library', icon: MapPin },
+  { id: 'sentinels', label: 'Sentinel Academy', icon: Shield },
+  { id: 'editor', label: 'Screenshot Studio', icon: ImagePlus },
   { id: 'maps', label: 'Map Strategies', icon: Compass },
   { id: 'synergy', label: 'Team Synergy', icon: Layers },
   { id: 'weapons', label: 'Weapon Lab', icon: Crosshair },
@@ -77,6 +90,8 @@ export function ValorantLabPage() {
         {activeTab === 'academy' && <AgentAcademyPanel initialAgentName={initialAgent} />}
         {activeTab === 'abilities' && <AbilityLabPanel />}
         {activeTab === 'lineups' && <LineupLibraryPanel />}
+        {activeTab === 'sentinels' && <SentinelAcademyPanel />}
+        {activeTab === 'editor' && <AnnotatedScreenshotEditor />}
         {activeTab === 'maps' && <MapStrategiesPanel initialMapName={initialMap} />}
         {activeTab === 'synergy' && <TeamSynergyPanel />}
         {activeTab === 'weapons' && <WeaponLabPanel initialWeaponName={initialWeapon} />}

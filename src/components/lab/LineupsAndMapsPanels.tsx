@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Compass, Crosshair, MapPin, PlusCircle, ShieldAlert, Sparkles } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
 import { useToast } from '../../context/ToastContext'
@@ -8,20 +9,45 @@ import { addUserLineup, getUserLineups } from '../../services/storage'
 import type { LineupDifficulty, LineupType, TacticalLineup } from '../../types/lab'
 import { TacticalCard } from '../layout/TacticalCard'
 import { SafeImage } from '../shared/SafeImage'
+import { TacticalVisualViewer } from './TacticalVisualViewer'
+
+const PRIORITY_LINEUP_AGENTS = [
+  'All',
+  'Sova',
+  'Viper',
+  'Brimstone',
+  'KAY/O',
+  'Killjoy',
+  'Gekko',
+  'Fade',
+  'Tejo',
+  'Raze',
+  'Phoenix',
+  'Sage',
+  'Harbor',
+]
 
 /* ===================== C. TACTICAL LINEUP LIBRARY ===================== */
 export function LineupLibraryPanel() {
   const { db } = useGameData()
   const { pushToast } = useToast()
+  const [searchParams] = useSearchParams()
   const [userLineups, setUserLineups] = useState<TacticalLineup[]>(() => getUserLineups())
 
+  const paramAgent = searchParams.get('agent')
+  const paramLineup = searchParams.get('lineup')
+
   const [search, setSearch] = useState('')
-  const [agentFilter, setAgentFilter] = useState('All')
+  const [agentFilter, setAgentFilter] = useState(paramAgent || 'All')
   const [mapFilter, setMapFilter] = useState('All')
   const [siteFilter, setSiteFilter] = useState('All')
   const [typeFilter, setTypeFilter] = useState<'All' | LineupType>('All')
   const [diffFilter, setDiffFilter] = useState<'All' | LineupDifficulty>('All')
   const [showSubmit, setShowSubmit] = useState(false)
+
+  useEffect(() => {
+    if (paramAgent) setAgentFilter(paramAgent)
+  }, [paramAgent])
 
   const allLineups = useMemo(() => [...userLineups, ...VERIFIED_LINEUPS], [userLineups])
 
@@ -46,7 +72,12 @@ export function LineupLibraryPanel() {
     })
   }, [allLineups, agentFilter, mapFilter, siteFilter, typeFilter, diffFilter, search])
 
-  const [selectedId, setSelectedId] = useState<string>(VERIFIED_LINEUPS[0].id)
+  const [selectedId, setSelectedId] = useState<string>(paramLineup || VERIFIED_LINEUPS[0].id)
+
+  useEffect(() => {
+    if (paramLineup) setSelectedId(paramLineup)
+  }, [paramLineup])
+
   const activeLineup = useMemo(
     () => filtered.find((l) => l.id === selectedId) ?? filtered[0] ?? null,
     [filtered, selectedId],
@@ -55,6 +86,11 @@ export function LineupLibraryPanel() {
   const activeMapObj = useMemo(
     () => (activeLineup ? db.maps.find((m) => m.displayName === activeLineup.mapName) : undefined),
     [db.maps, activeLineup],
+  )
+
+  const activeAgentObj = useMemo(
+    () => (activeLineup ? db.agents.find((a) => a.displayName === activeLineup.agentName) : undefined),
+    [db.agents, activeLineup],
   )
 
   // Community submission form state
@@ -132,7 +168,7 @@ export function LineupLibraryPanel() {
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
           <select value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} className="rounded-lg bg-[#090b10] border border-white/15 px-2.5 py-2 text-white">
-            <option value="All">All Agents</option>
+            <option value="All">All Agents ({allLineups.length})</option>
             {db.agents.map((a) => (
               <option key={a.uuid} value={a.displayName}>{a.displayName}</option>
             ))}
@@ -162,6 +198,28 @@ export function LineupLibraryPanel() {
             <option value="Medium">Medium</option>
             <option value="Hard">Hard</option>
           </select>
+        </div>
+
+        {/* Priority Lineup Specialist Chips */}
+        <div className="flex gap-1.5 overflow-x-auto md:flex-wrap md:overflow-visible no-scrollbar pt-1">
+          {PRIORITY_LINEUP_AGENTS.map((agName) => {
+            const cnt = agName === 'All' ? allLineups.length : allLineups.filter((l) => l.agentName === agName).length
+            const active = agentFilter === agName
+            return (
+              <button
+                key={agName}
+                type="button"
+                onClick={() => setAgentFilter(agName)}
+                className={`shrink-0 px-2.5 py-1 rounded-md border text-[11px] font-mono-tactical cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[#ff4655] border-[#ff4655] text-white'
+                    : 'bg-black/40 border-white/10 text-slate-300 hover:border-white/30'
+                }`}
+              >
+                {agName} ({cnt})
+              </button>
+            )
+          })}
         </div>
       </TacticalCard>
 
@@ -279,41 +337,13 @@ export function LineupLibraryPanel() {
               </span>
             </div>
 
-            {/* Interactive Minimap Trajectory Blueprint */}
-            <div className="relative aspect-square max-h-80 w-full mx-auto rounded-xl bg-[#07090d] border border-white/15 overflow-hidden flex items-center justify-center">
-              {activeMapObj?.displayIcon ? (
-                <img
-                  src={activeMapObj.displayIcon}
-                  alt={`${activeLineup.mapName} minimap`}
-                  className="w-full h-full object-contain opacity-85"
-                />
-              ) : (
-                <div className="text-xs text-slate-500">Minimap Blueprint</div>
-              )}
-              <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full pointer-events-none">
-                <defs>
-                  <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
-                    <polygon points="0 0, 6 3, 0 6" fill="#ff4655" />
-                  </marker>
-                </defs>
-                <line
-                  x1={activeLineup.minimapCoords.fromX}
-                  y1={activeLineup.minimapCoords.fromY}
-                  x2={activeLineup.minimapCoords.toX}
-                  y2={activeLineup.minimapCoords.toY}
-                  stroke="#ff4655"
-                  strokeWidth="1.2"
-                  strokeDasharray="2.5 1.5"
-                  markerEnd="url(#arrowhead)"
-                />
-                <circle cx={activeLineup.minimapCoords.fromX} cy={activeLineup.minimapCoords.fromY} r="2.6" fill="#22d3ee" stroke="#08090c" strokeWidth="0.8" />
-                <circle cx={activeLineup.minimapCoords.toX} cy={activeLineup.minimapCoords.toY} r="2.8" fill="#ff4655" stroke="#ffffff" strokeWidth="0.8" />
-              </svg>
-              <div className="absolute bottom-2 left-2 right-2 flex justify-between text-[10px] font-mono-tactical bg-black/75 px-2.5 py-1 rounded border border-white/10">
-                <span className="text-cyan-300">● Stand: {activeLineup.startingPosition.split('—')[0]}</span>
-                <span className="text-[#ff7380]">◎ Land: {activeLineup.site} Site</span>
-              </div>
-            </div>
+            {/* Hybrid Step-by-Step Visual Learning System (Map View + First-Person View) */}
+            <TacticalVisualViewer
+              targetType="lineup"
+              lineup={activeLineup}
+              mapObj={activeMapObj}
+              agentObj={activeAgentObj}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="rounded-lg bg-black/40 border border-white/10 p-3 space-y-1">

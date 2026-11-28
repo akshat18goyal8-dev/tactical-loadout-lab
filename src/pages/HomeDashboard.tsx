@@ -30,7 +30,7 @@ export function HomeDashboard() {
     {
       title: 'Gamble & Roulette',
       subtitle: 'Virtual Credit Challenge Engine',
-      desc: 'Solo, Duo, Trio & 5-Stack agent drafts, AI economy loadouts, Blind Challenges, Random Round Roulette & Ability Lockouts.',
+      desc: 'Solo, Duo, Trio & Balanced 5-Stack team builder (1-1-1-2 presets, lock & swap), AI economy loadouts, Blind Challenges & Ability Lockouts.',
       to: '/roulette',
       icon: Dices,
       accent: 'from-[#ff4655]/25 to-transparent',
@@ -38,8 +38,8 @@ export function HomeDashboard() {
     },
     {
       title: 'Valorant Lab',
-      subtitle: 'Academy, Lineups & Synergy',
-      desc: 'All 30 agents with 3-tier tutorials, Ability Lab, interactive Lineup Library, Map Strategies, 5-Agent Synergy & Weapon Lab.',
+      subtitle: 'Academy, Sentinels, Visual Guides & Synergy',
+      desc: 'All 30 agents, Sentinel Setup Academy (including Veto), 5-step annotated lineup guides, Screenshot Annotation Studio, Map Strategies & Weapon Lab.',
       to: '/lab',
       icon: FlaskConical,
       accent: 'from-cyan-500/20 to-transparent',

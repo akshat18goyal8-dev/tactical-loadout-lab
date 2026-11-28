@@ -1,11 +1,15 @@
 import { AGENT_META } from '../data/agentMeta'
-import type { Agent, CentralGameDatabase, GameMap, Weapon } from '../types/game'
+import type { Agent, AgentRoleName, CentralGameDatabase, GameMap, Weapon } from '../types/game'
 import type {
   AbilityPurchaseItem,
   AbilityRestrictionResult,
+  BalancedPlayerSlot,
   BuyStrategy,
+  CompPresetId,
+  CompPresetSpec,
   LoadoutRecommendation,
   RoundType,
+  TeamStrategyBias,
 } from '../types/roulette'
 
 export function pickRandom<T>(items: T[]): T {
@@ -476,8 +480,21 @@ export function analyzeTeamComposition(agents: Agent[], maps: GameMap[]): TeamSy
     score -= 8
     weaknesses.push('Zero Duelists: Team lacks explosive dash/entry space-making; must rely on coordinated util.')
   } else if (roles.Duelist >= 3) {
+    score -= 12
+    weaknesses.push('Role Overflow (3+ Duelists): Excess entry overlap leaves mid-round and site-hold utility thin.')
+  }
+
+  if (roles.Sentinel >= 3) {
+    score -= 14
+    weaknesses.push('Role Overflow (3+ Sentinels): Passive anchor redundancy hurts Attack entry speed and space taking.')
+  }
+  if (roles.Controller >= 3) {
+    score -= 12
+    weaknesses.push('Role Overflow (3+ Controllers): Redundant smoke utility at the expense of flash/info or entry.')
+  }
+  if (roles.Initiator >= 3) {
     score -= 10
-    weaknesses.push('Heavy Duelist stack (3+): Aggressive duel power, but thin mid-round and post-plant utility.')
+    weaknesses.push('Role Overflow (3+ Initiators): Missing reliable site lockdown or smoke sustain.')
   }
 
   // Specific named synergies
@@ -508,6 +525,15 @@ export function analyzeTeamComposition(agents: Agent[], maps: GameMap[]): TeamSy
   if (has('Hush') && (has('Sova') || has('Fade') || has('Tejo'))) {
     abilityCombos.push('Recon + Hush Displacement: Reveal anchor cover with scan, then yank them out with Displacement.')
   }
+  if (has('Veto') && (has('Omen') || has('Cypher') || has('Viper'))) {
+    abilityCombos.push('Veto Interceptor Shielding: Interceptor denies enemy KAY/O knives & Sova Recons trying to clear your anchor site setup.')
+  }
+  if (has('Deadlock') && (has('Cypher') || has('Vyse') || has('Tejo'))) {
+    abilityCombos.push('GravNet / Razorvine + Splash Trap: Force attackers to crouch-slow into Salvo, Razorvine, or wallbang cages.')
+  }
+  if (has('Gekko') && (has('Harbor') || has('Brimstone'))) {
+    abilityCombos.push('Harbor Cove / Brim Smoke + Wingman Plant: Safely plant the Spike under smoke/shield while 4 teammates hold crossfires.')
+  }
   if (abilityCombos.length === 0) {
     const first = agents[0]?.displayName ?? 'Lead'
     const second = agents[1]?.displayName ?? 'Support'
@@ -518,17 +544,15 @@ export function analyzeTeamComposition(agents: Agent[], maps: GameMap[]): TeamSy
   const grade: TeamSynergyReport['grade'] =
     clampedScore >= 88 ? 'S-TIER' : clampedScore >= 75 ? 'A-TIER' : clampedScore >= 58 ? 'B-TIER' : 'RISKY'
 
-  const mapRecommendations = maps.slice(0, 6).map((m) => {
-    const isLargeMap = ['Breeze', 'Icebox', 'Abyss', 'Pearl'].includes(m.displayName)
-    const isThreeSite = m.validSites.length >= 3
-    let fit = clampedScore
-    if (isLargeMap && (has('Viper') || has('Sova') || has('Harbor') || has('Chamber'))) fit += 4
-    if (isThreeSite && (has('Omen') || has('Astra') || has('Cypher') || has('Killjoy'))) fit += 4
-    if (!isLargeMap && (has('Raze') || has('Breach') || has('Fade') || has('Phoenix'))) fit += 3
+  const mapRecommendations = maps.slice(0, 8).map((m) => {
+    const preferred = MAP_AGENT_AFFINITY[m.displayName] ?? []
+    const matchedCount = agents.filter((a) => preferred.includes(a.displayName)).length
+    let fit = clampedScore + matchedCount * 3 - 4
     fit = Math.max(30, Math.min(99, fit))
 
     const primarySite = m.validSites[0] || 'A'
     const altSite = m.validSites[1] || 'B'
+    const isThreeSite = m.validSites.length >= 3
     const sitePlan = isThreeSite
       ? `Apply default pressure across ${m.validSites.join('/')} before fast-hitting ${altSite} with smokes & recon.`
       : `Condition defenders on ${primarySite} Main early, then split ${altSite} through Mid control with layered utility.`
@@ -548,6 +572,282 @@ export function analyzeTeamComposition(agents: Agent[], maps: GameMap[]): TeamSy
     weaknesses,
     abilityCombos,
     mapRecommendations,
+  }
+}
+
+/* ===================== PART 1: BALANCED FIVE STACK BUILDER ===================== */
+export const COMP_PRESETS: CompPresetSpec[] = [
+  {
+    id: 'standard',
+    label: 'Standard Meta (1-1-1-2)',
+    shortLabel: 'Standard',
+    description: '1 Controller • 1 Sentinel • 1 Initiator • 2 Duelists',
+    targets: { Controller: 1, Sentinel: 1, Initiator: 1, Duelist: 2 },
+  },
+  {
+    id: 'double-initiator',
+    label: 'Double Initiator (1-1-2-1)',
+    shortLabel: '2x Initiator',
+    description: '1 Controller • 1 Sentinel • 2 Initiators • 1 Duelist',
+    targets: { Controller: 1, Sentinel: 1, Initiator: 2, Duelist: 1 },
+  },
+  {
+    id: 'double-controller',
+    label: 'Double Controller (2-1-1-1)',
+    shortLabel: '2x Controller',
+    description: '2 Controllers • 1 Sentinel • 1 Initiator • 1 Duelist',
+    targets: { Controller: 2, Sentinel: 1, Initiator: 1, Duelist: 1 },
+  },
+  {
+    id: 'double-sentinel',
+    label: 'Double Sentinel (1-2-1-1)',
+    shortLabel: '2x Sentinel',
+    description: '1 Controller • 2 Sentinels • 1 Initiator • 1 Duelist',
+    targets: { Controller: 1, Sentinel: 2, Initiator: 1, Duelist: 1 },
+  },
+  {
+    id: 'custom',
+    label: 'Custom Experimental',
+    shortLabel: 'Custom',
+    description: 'User-defined custom role quota (experimental compositions).',
+    targets: { Controller: 1, Sentinel: 1, Initiator: 1, Duelist: 2 },
+  },
+]
+
+export const MAP_AGENT_AFFINITY: Record<string, string[]> = {
+  Ascent: ['Jett', 'Sova', 'Omen', 'Killjoy', 'KAY/O', 'Cypher', 'Waylay', 'Deadlock'],
+  Bind: ['Raze', 'Brimstone', 'Viper', 'Skye', 'Cypher', 'Gekko', 'Deadlock', 'Fade', 'Veto'],
+  Haven: ['Jett', 'Omen', 'Sova', 'Breach', 'Cypher', 'Killjoy', 'Neon', 'Tejo', 'Veto'],
+  Split: ['Raze', 'Jett', 'Omen', 'Astra', 'Skye', 'Breach', 'Cypher', 'Sage', 'Vyse'],
+  Icebox: ['Jett', 'Sova', 'Viper', 'Harbor', 'Killjoy', 'Gekko', 'Sage', 'KAY/O'],
+  Breeze: ['Jett', 'Yoru', 'Viper', 'Harbor', 'Sova', 'KAY/O', 'Cypher', 'Chamber'],
+  Fracture: ['Raze', 'Neon', 'Brimstone', 'Breach', 'Fade', 'Tejo', 'Cypher', 'Killjoy'],
+  Pearl: ['Jett', 'Neon', 'Astra', 'Harbor', 'Fade', 'Sova', 'Killjoy', 'Vyse'],
+  Lotus: ['Raze', 'Neon', 'Omen', 'Viper', 'Fade', 'Breach', 'Killjoy', 'Vyse', 'Chamber'],
+  Sunset: ['Raze', 'Neon', 'Omen', 'Clove', 'Fade', 'Breach', 'Cypher', 'Deadlock', 'Veto'],
+  Abyss: ['Jett', 'Waylay', 'Hush', 'Omen', 'Astra', 'Sova', 'Tejo', 'Cypher', 'Harbor'],
+  Corrode: ['Hush', 'Waylay', 'Omen', 'Miks', 'Tejo', 'Fade', 'Veto', 'Cypher', 'Vyse'],
+  Summit: ['Jett', 'Raze', 'Omen', 'Miks', 'Sova', 'Tejo', 'Killjoy', 'Veto'],
+}
+
+const STRATEGY_AGENT_BONUS: Record<TeamStrategyBias, string[]> = {
+  'Balanced Flex': [],
+  'Aggressive Dive': ['Jett', 'Raze', 'Neon', 'Waylay', 'Hush', 'Breach', 'Omen', 'Clove', 'KAY/O'],
+  'Default Control': ['Viper', 'Astra', 'Omen', 'Miks', 'Sova', 'Fade', 'Cypher', 'Killjoy', 'Veto'],
+  'Double Trap Anchor': ['Cypher', 'Killjoy', 'Vyse', 'Veto', 'Deadlock', 'Viper', 'Brimstone'],
+  'Retake Heavy': ['Omen', 'Sova', 'Fade', 'KAY/O', 'Tejo', 'Killjoy', 'Vyse', 'Sage', 'Breach'],
+}
+
+const ROLE_ORDER: AgentRoleName[] = ['Controller', 'Sentinel', 'Initiator', 'Duelist']
+
+export interface BuildFiveStackInput {
+  allAgents: Agent[]
+  presetId: CompPresetId
+  customTargets?: Record<AgentRoleName, number>
+  map?: GameMap
+  strategyBias?: TeamStrategyBias
+  existingSlots?: {
+    playerName: string
+    preferredRole: 'Any' | AgentRoleName
+    locked: boolean
+    agent: Agent | null
+  }[]
+}
+
+export interface BuildFiveStackResult {
+  slots: BalancedPlayerSlot[]
+  targets: Record<AgentRoleName, number>
+  actualRoles: Record<AgentRoleName, number>
+  isBalanced: boolean
+  rebalanceNote: string
+}
+
+export function getPresetTargets(
+  presetId: CompPresetId,
+  customTargets?: Record<AgentRoleName, number>,
+): Record<AgentRoleName, number> {
+  if (presetId === 'custom' && customTargets) {
+    return { ...customTargets }
+  }
+  const found = COMP_PRESETS.find((p) => p.id === presetId) ?? COMP_PRESETS[0]
+  return { ...found.targets }
+}
+
+function scoreAgentCandidate(agent: Agent, mapName: string | undefined, strategy: TeamStrategyBias): number {
+  let w = Math.random() * 1.6 // keeps repeated rerolls varied across top meta candidates
+  if (mapName && MAP_AGENT_AFFINITY[mapName]?.includes(agent.displayName)) {
+    w += 2.2
+  }
+  if (STRATEGY_AGENT_BONUS[strategy]?.includes(agent.displayName)) {
+    w += 1.4
+  }
+  return w
+}
+
+export function buildBalancedFiveStack(input: BuildFiveStackInput): BuildFiveStackResult {
+  const {
+    allAgents,
+    presetId,
+    customTargets,
+    map,
+    strategyBias = 'Balanced Flex',
+    existingSlots,
+  } = input
+
+  const targets = getPresetTargets(presetId, customTargets)
+  const isExperimental = presetId === 'custom'
+
+  const baseSlots =
+    existingSlots && existingSlots.length === 5
+      ? existingSlots
+      : [
+          { playerName: 'Controller', preferredRole: 'Any' as const, locked: false, agent: null },
+          { playerName: 'Sentinel', preferredRole: 'Any' as const, locked: false, agent: null },
+          { playerName: 'Initiator', preferredRole: 'Any' as const, locked: false, agent: null },
+          { playerName: 'Primary Entry', preferredRole: 'Any' as const, locked: false, agent: null },
+          { playerName: 'Secondary Flex', preferredRole: 'Any' as const, locked: false, agent: null },
+        ]
+
+  const resultAgents: (Agent | null)[] = Array(5).fill(null)
+  const fitReasons: (string | undefined)[] = Array(5).fill(undefined)
+  const usedIds = new Set<string>()
+  const roleCount: Record<AgentRoleName, number> = {
+    Controller: 0,
+    Sentinel: 0,
+    Initiator: 0,
+    Duelist: 0,
+  }
+
+  // 1. Place locked agents first without duplicating
+  baseSlots.forEach((slot, idx) => {
+    if (slot.locked && slot.agent && !usedIds.has(slot.agent.uuid)) {
+      resultAgents[idx] = slot.agent
+      usedIds.add(slot.agent.uuid)
+      const r = slot.agent.role.displayName as AgentRoleName
+      if (ROLE_ORDER.includes(r)) {
+        roleCount[r]++
+      }
+      fitReasons[idx] = 'Locked by squad'
+    }
+  })
+
+  // 2. Build ordered role deficit queue for remaining unlocked slots
+  const unlockedIndices: number[] = []
+  baseSlots.forEach((_, i) => {
+    if (!resultAgents[i]) unlockedIndices.push(i)
+  })
+
+  const remainingQuota: Record<AgentRoleName, number> = {
+    Controller: Math.max(0, targets.Controller - roleCount.Controller),
+    Sentinel: Math.max(0, targets.Sentinel - roleCount.Sentinel),
+    Initiator: Math.max(0, targets.Initiator - roleCount.Initiator),
+    Duelist: Math.max(0, targets.Duelist - roleCount.Duelist),
+  }
+
+  // Make sure if locked agents skewed roles, we trim excess quota down to unlocked count
+  // while prioritizing missing Controller -> Sentinel -> Initiator -> Duelist!
+  const deficitQueue: AgentRoleName[] = []
+  for (const role of ROLE_ORDER) {
+    for (let c = 0; c < remainingQuota[role]; c++) {
+      deficitQueue.push(role)
+    }
+  }
+
+  // If deficitQueue exceeds unlockedIndices (e.g. user locked 2 Duelists in a 1-Duelist preset),
+  // keep essential roles first (Controller >= 1, Sentinel, Initiator)
+  while (deficitQueue.length > unlockedIndices.length) {
+    const dropIdx = deficitQueue.lastIndexOf('Duelist')
+    if (dropIdx !== -1) {
+      deficitQueue.splice(dropIdx, 1)
+    } else {
+      deficitQueue.pop()
+    }
+  }
+
+  // If deficitQueue is short (e.g. partial custom targets), pad respecting max <= 2 per role unless custom
+  while (deficitQueue.length < unlockedIndices.length) {
+    const padRole =
+      ROLE_ORDER.find((r) => roleCount[r] + deficitQueue.filter((d) => d === r).length === 0) ??
+      ROLE_ORDER.find((r) => isExperimental || roleCount[r] + deficitQueue.filter((d) => d === r).length < 2) ??
+      'Initiator'
+    deficitQueue.push(padRole)
+  }
+
+  // Match preferred roles on unlocked slots against deficitQueue first
+  const assignedRoles = new Map<number, AgentRoleName>()
+  for (const idx of unlockedIndices) {
+    const pref = baseSlots[idx].preferredRole
+    if (pref !== 'Any') {
+      const qIdx = deficitQueue.indexOf(pref)
+      if (qIdx !== -1) {
+        assignedRoles.set(idx, pref)
+        deficitQueue.splice(qIdx, 1)
+      }
+    }
+  }
+
+  // Assign leftover required roles to remaining unlocked slots
+  for (const idx of unlockedIndices) {
+    if (!assignedRoles.has(idx)) {
+      const nextRole = deficitQueue.shift() ?? 'Controller'
+      assignedRoles.set(idx, nextRole)
+    }
+  }
+
+  // 3. Pick map & strategy weighted agents for each unlocked slot
+  for (const idx of unlockedIndices) {
+    const neededRole = assignedRoles.get(idx) ?? 'Duelist'
+    const rolePool = allAgents.filter((a) => !usedIds.has(a.uuid) && a.role.displayName === neededRole)
+    const fallbackPool = rolePool.length > 0 ? rolePool : allAgents.filter((a) => !usedIds.has(a.uuid))
+
+    const sorted = [...fallbackPool].sort(
+      (a, b) => scoreAgentCandidate(b, map?.displayName, strategyBias) - scoreAgentCandidate(a, map?.displayName, strategyBias),
+    )
+
+    const picked = sorted[0] ?? allAgents[idx % allAgents.length]
+    resultAgents[idx] = picked
+    usedIds.add(picked.uuid)
+    const pickedRole = picked.role.displayName as AgentRoleName
+    if (ROLE_ORDER.includes(pickedRole)) {
+      roleCount[pickedRole]++
+    }
+
+    const isMapPick = !!(map && MAP_AGENT_AFFINITY[map.displayName]?.includes(picked.displayName))
+    fitReasons[idx] = isMapPick
+      ? `Strong ${neededRole} pick on ${map?.displayName}`
+      : `${neededRole} role balance fill`
+  }
+
+  const slots: BalancedPlayerSlot[] = baseSlots.map((slot, idx) => ({
+    playerName: slot.playerName,
+    preferredRole: slot.preferredRole,
+    locked: slot.locked,
+    agent: resultAgents[idx]!,
+    fitReason: fitReasons[idx],
+  }))
+
+  const hasExcessiveStack = !isExperimental && ROLE_ORDER.some((r) => roleCount[r] > 2)
+  const hasController = roleCount.Controller >= 1
+  const exactMatch = ROLE_ORDER.every((r) => roleCount[r] === targets[r])
+  const isBalanced = isExperimental ? roleCount.Controller >= 1 : hasController && !hasExcessiveStack
+
+  let rebalanceNote = `Balanced ${roleCount.Controller}-${roleCount.Sentinel}-${roleCount.Initiator}-${roleCount.Duelist} competitive lineup ready.`
+  if (isExperimental) {
+    rebalanceNote = hasController
+      ? 'Custom Experimental composition active.'
+      : 'Custom Experimental composition active (warning: 0 Controllers — risky attack sightlines).'
+  } else if (!exactMatch && isBalanced) {
+    rebalanceNote = 'Unlocked slots auto-rebalanced around your locked agents to maintain competitive integrity.'
+  } else if (!isBalanced) {
+    rebalanceNote = 'Locked picks exceed standard role caps (>2 same role or 0 Controllers). Unlock a slot and Regenerate to rebalance.'
+  }
+
+  return {
+    slots,
+    targets,
+    actualRoles: roleCount,
+    isBalanced,
+    rebalanceNote,
   }
 }
 

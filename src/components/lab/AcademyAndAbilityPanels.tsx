@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, Heart, ShieldAlert, Sparkles, Swords, Target, Zap } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowRight, BookOpen, Heart, MapPin, Shield, ShieldAlert, Sparkles, Swords, Target, Zap } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
 import { AGENT_META, getAgentTutorial } from '../../data/agentMeta'
+import { VERIFIED_LINEUPS } from '../../data/lineupsData'
+import { SENTINEL_SETUPS } from '../../data/sentinelSetupsData'
 import type { Agent, AgentRoleName } from '../../types/game'
 import type { TutorialLevel } from '../../types/lab'
 import { RoleBadge, TacticalCard } from '../layout/TacticalCard'
@@ -11,6 +14,7 @@ const ROLES: ('All' | AgentRoleName)[] = ['All', 'Duelist', 'Controller', 'Initi
 
 /* ===================== A. AGENT ACADEMY ===================== */
 export function AgentAcademyPanel({ initialAgentName }: { initialAgentName?: string | null }) {
+  const navigate = useNavigate()
   const { db, favouriteAgents, toggleFavAgent } = useGameData()
   const [roleFilter, setRoleFilter] = useState<'All' | AgentRoleName>('All')
   const [level, setLevel] = useState<TutorialLevel>('Beginner')
@@ -27,6 +31,14 @@ export function AgentAcademyPanel({ initialAgentName }: { initialAgentName?: str
   )
 
   const tutorial = useMemo(() => getAgentTutorial(activeAgent), [activeAgent])
+  const agentLineups = useMemo(
+    () => VERIFIED_LINEUPS.filter((l) => l.agentName === activeAgent.displayName),
+    [activeAgent.displayName],
+  )
+  const agentSetups = useMemo(
+    () => SENTINEL_SETUPS.filter((s) => s.agentName === activeAgent.displayName),
+    [activeAgent.displayName],
+  )
 
   return (
     <div className="space-y-5">
@@ -257,6 +269,73 @@ export function AgentAcademyPanel({ initialAgentName }: { initialAgentName?: str
               </div>
             </div>
           )}
+
+          {/* Available Lineups & Defensive Setups Linked Honestly to Agent Capabilities */}
+          <div className="pt-4 border-t border-white/10 space-y-3">
+            <div className="text-xs font-mono-tactical uppercase text-cyan-300">
+              Verified Tactical Applications, Lineups & Setups for {activeAgent.displayName}
+            </div>
+
+            {agentLineups.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-mono-tactical uppercase text-slate-400 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#ff4655]" />
+                  Available Visual Lineups ({agentLineups.length})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {agentLineups.map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => navigate(`/lab?tab=lineups&agent=${encodeURIComponent(l.agentName)}&lineup=${encodeURIComponent(l.id)}`)}
+                      className="p-2.5 rounded-lg bg-black/40 hover:bg-[#ff4655]/15 border border-white/10 hover:border-[#ff4655]/45 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{l.title}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {l.abilityName} • {l.mapName} ({l.site}) • {l.type}
+                        </div>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#ff4655] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {agentSetups.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-mono-tactical uppercase text-slate-400 flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-cyan-400" />
+                  Sentinel Setup Academy Blueprints ({agentSetups.length})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {agentSetups.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => navigate(`/lab?tab=sentinels&agent=${encodeURIComponent(s.agentName)}&setup=${encodeURIComponent(s.id)}`)}
+                      className="p-2.5 rounded-lg bg-black/40 hover:bg-cyan-500/15 border border-white/10 hover:border-cyan-400/45 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{s.title}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {s.mapName} ({s.site}) • {s.category}
+                        </div>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {agentLineups.length === 0 && agentSetups.length === 0 && (
+              <div className="rounded-lg bg-black/35 border border-white/10 p-3 text-xs text-slate-300">
+                <strong className="text-white">{activeAgent.displayName}</strong> relies on live movement, timing, and crosshair mechanics ({AGENT_META[activeAgent.displayName]?.archetypeTag ?? activeAgent.role.displayName}) rather than static projectile lineups or stationary trap setups. Focus on the <strong className="text-cyan-300">Key Combo</strong> and <strong className="text-[#ff7380]">Intermediate/Advanced Execution</strong> guides above.
+              </div>
+            )}
+          </div>
         </TacticalCard>
       </div>
     </div>

@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
+  ArrowLeftRight,
   BookmarkPlus,
+  CheckCircle2,
   Dices,
+  FolderOpen,
   Heart,
   Lock,
   RefreshCw,
   Share2,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Unlock,
   Users,
 } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
+import { useToast } from '../../context/ToastContext'
 import {
   analyzeTeamComposition,
+  buildBalancedFiveStack,
+  COMP_PRESETS,
   generateAiLoadout,
   getValidSitesForMap,
   pickRandom,
@@ -22,8 +30,17 @@ import {
   SPECIAL_RESTRICTIONS,
   validateSiteForMap,
 } from '../../services/loadoutEngine'
-import type { Agent, Weapon } from '../../types/game'
-import type { BuyStrategy, ChallengeRecord, Side } from '../../types/roulette'
+import { deleteTeamComp, getSavedComps, saveTeamComp } from '../../services/storage'
+import type { Agent, AgentRoleName, Weapon } from '../../types/game'
+import type {
+  BalancedPlayerSlot,
+  BuyStrategy,
+  ChallengeRecord,
+  CompPresetId,
+  SavedTeamComp,
+  Side,
+  TeamStrategyBias,
+} from '../../types/roulette'
 import { RoleBadge, TacticalCard } from '../layout/TacticalCard'
 import { SafeImage } from '../shared/SafeImage'
 import { ShareModal } from '../shared/ShareModal'
@@ -70,8 +87,19 @@ export function SoloRoulettePanel() {
 
     let fiveTeam: Agent[] | null = null
     if (includeFiveStackFill) {
-      const others = shuffleArray(db.agents.filter((a) => a.uuid !== chosenAgent.uuid)).slice(0, 4)
-      fiveTeam = [chosenAgent, ...others]
+      const balanced = buildBalancedFiveStack({
+        allAgents: db.agents,
+        presetId: 'standard',
+        map: selectedMap,
+        existingSlots: [
+          { playerName: 'You (Solo)', preferredRole: 'Any', locked: true, agent: chosenAgent },
+          { playerName: 'Teammate 2', preferredRole: 'Any', locked: false, agent: null },
+          { playerName: 'Teammate 3', preferredRole: 'Any', locked: false, agent: null },
+          { playerName: 'Teammate 4', preferredRole: 'Any', locked: false, agent: null },
+          { playerName: 'Teammate 5', preferredRole: 'Any', locked: false, agent: null },
+        ],
+      })
+      fiveTeam = balanced.slots.map((s) => s.agent)
     }
 
     setResult({
@@ -431,7 +459,25 @@ export function DuoTrioRoulettePanel({ mode }: { mode: 'duo' | 'trio' }) {
     }))
 
     const filledFive = completeFive
-      ? [...chosen, ...shuffleArray(db.agents.filter((a) => !usedIds.has(a.uuid))).slice(0, 5 - count)]
+      ? buildBalancedFiveStack({
+          allAgents: db.agents,
+          presetId: 'standard',
+          map: db.maps.find((m) => m.displayName === mapName),
+          existingSlots: [
+            ...chosen.map((ag, i) => ({
+              playerName: playerNames[i] || `Player ${i + 1}`,
+              preferredRole: 'Any' as const,
+              locked: true,
+              agent: ag,
+            })),
+            ...Array.from({ length: 5 - count }, (_, j) => ({
+              playerName: `Fill ${j + 1}`,
+              preferredRole: 'Any' as const,
+              locked: false,
+              agent: null,
+            })),
+          ],
+        }).slots.map((s) => s.agent)
       : null
 
     const teamChallenges = [
@@ -684,51 +730,170 @@ export function DuoTrioRoulettePanel({ mode }: { mode: 'duo' | 'trio' }) {
   )
 }
 
-/* ===================== D. FIVE STACK ROULETTE ===================== */
+/* ===================== D. FIVE STACK BALANCED TEAM BUILDER ===================== */
+const STRATEGY_BIASES: TeamStrategyBias[] = [
+  'Balanced Flex',
+  'Aggressive Dive',
+  'Default Control',
+  'Double Trap Anchor',
+  'Retake Heavy',
+]
+
 export function FiveStackRoulettePanel() {
+  const navigate = useNavigate()
   const { db, saveChallenge } = useGameData()
-  const [playerNames, setPlayerNames] = useState(['Entry', 'Flex', 'Controller', 'Initiator', 'Sentinel'])
-  const [locked, setLocked] = useState<boolean[]>([false, false, false, false, false])
-  const [agents, setAgents] = useState<Agent[]>(() => shuffleArray(db.agents).slice(0, 5))
+  const { pushToast } = useToast()
+
+  const [presetId, setPresetId] = useState<CompPresetId>('standard')
+  const [mapName, setMapName] = useState<string>(db.maps[0]?.displayName || 'Ascent')
+  const [strategyBias, setStrategyBias] = useState<TeamStrategyBias>('Balanced Flex')
+  const [customTargets, setCustomTargets] = useState<Record<AgentRoleName, number>>({
+    Controller: 1,
+    Sentinel: 1,
+    Initiator: 1,
+    Duelist: 2,
+  })
+  const [swapPickerIdx, setSwapPickerIdx] = useState<number | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [savedComps, setSavedComps] = useState<SavedTeamComp[]>(() => getSavedComps())
 
-  useEffect(() => {
-    if (agents.length < 5 && db.agents.length >= 5) {
-      setAgents(shuffleArray(db.agents).slice(0, 5))
-    }
-  }, [db.agents, agents.length])
+  const selectedMap = useMemo(
+    () => db.maps.find((m) => m.displayName === mapName) ?? db.maps[0],
+    [db.maps, mapName],
+  )
 
-  const fullReroll = () => {
-    setLocked([false, false, false, false, false])
-    setAgents(shuffleArray(db.agents).slice(0, 5))
+  const [buildState, setBuildState] = useState(() =>
+    buildBalancedFiveStack({
+      allAgents: db.agents,
+      presetId: 'standard',
+      map: db.maps[0],
+      strategyBias: 'Balanced Flex',
+    }),
+  )
+
+  const slots: BalancedPlayerSlot[] = buildState.slots
+  const agents = useMemo(() => slots.map((s) => s.agent), [slots])
+
+  const rerunBuilder = (
+    nextPreset: CompPresetId,
+    nextSlots: BalancedPlayerSlot[],
+    nextCustom = customTargets,
+    nextMap = selectedMap,
+    nextStrategy = strategyBias,
+  ) => {
+    const res = buildBalancedFiveStack({
+      allAgents: db.agents,
+      presetId: nextPreset,
+      customTargets: nextCustom,
+      map: nextMap,
+      strategyBias: nextStrategy,
+      existingSlots: nextSlots.map((s) => ({
+        playerName: s.playerName,
+        preferredRole: s.preferredRole,
+        locked: s.locked,
+        agent: s.agent,
+      })),
+    })
+    setBuildState(res)
   }
 
-  const partialReroll = () => {
-    const lockedUuids = new Set(agents.filter((_, i) => locked[i]).map((a) => a.uuid))
-    const availablePool = shuffleArray(db.agents.filter((a) => !lockedUuids.has(a.uuid)))
-    let poolIdx = 0
-    const next = agents.map((ag, i) => (locked[i] ? ag : availablePool[poolIdx++] ?? ag))
-    setAgents(next)
+  const handleGenerateFreshTeam = () => {
+    const unlockedReset = slots.map((s) => ({ ...s, locked: false }))
+    rerunBuilder(presetId, unlockedReset)
+  }
+
+  const handleRegenerateUnlocked = () => {
+    rerunBuilder(presetId, slots)
+  }
+
+  const handlePresetChange = (nextId: CompPresetId) => {
+    setPresetId(nextId)
+    rerunBuilder(nextId, slots, customTargets)
   }
 
   const toggleLock = (idx: number) => {
-    setLocked((prev) => prev.map((v, i) => (i === idx ? !v : v)))
+    const nextSlots = slots.map((s, i) => (i === idx ? { ...s, locked: !s.locked } : s))
+    setBuildState((prev) => ({
+      ...prev,
+      slots: nextSlots,
+    }))
   }
 
+  const updatePlayerName = (idx: number, val: string) => {
+    setBuildState((prev) => ({
+      ...prev,
+      slots: prev.slots.map((s, i) => (i === idx ? { ...s, playerName: val } : s)),
+    }))
+  }
+
+  const updatePreferredRole = (idx: number, role: 'Any' | AgentRoleName) => {
+    const nextSlots = slots.map((s, i) => (i === idx ? { ...s, preferredRole: role } : s))
+    rerunBuilder(presetId, nextSlots)
+  }
+
+  const handleSwapTwoPositions = (idxA: number, idxB: number) => {
+    if (idxA === idxB) return
+    const nextSlots = [...slots]
+    const agA = nextSlots[idxA].agent
+    const agB = nextSlots[idxB].agent
+    nextSlots[idxA] = { ...nextSlots[idxA], agent: agB, fitReason: `Swapped with ${nextSlots[idxB].playerName}` }
+    nextSlots[idxB] = { ...nextSlots[idxB], agent: agA, fitReason: `Swapped with ${nextSlots[idxA].playerName}` }
+    setBuildState((prev) => ({ ...prev, slots: nextSlots }))
+    setSwapPickerIdx(null)
+  }
+
+  const handleSwapToNewAgent = (idx: number, newAgentName: string) => {
+    const picked = db.agents.find((a) => a.displayName === newAgentName)
+    if (!picked) return
+    // Avoid duplicates: if another slot already holds picked, swap with them; otherwise assign + lock + rebalance remaining unlocked!
+    const existingOtherIdx = slots.findIndex((s, i) => i !== idx && s.agent.uuid === picked.uuid)
+    if (existingOtherIdx !== -1) {
+      handleSwapTwoPositions(idx, existingOtherIdx)
+      return
+    }
+    const nextSlots = slots.map((s, i) =>
+      i === idx ? { ...s, agent: picked, locked: true, fitReason: 'Manually swapped & locked' } : s,
+    )
+    rerunBuilder(presetId, nextSlots)
+    setSwapPickerIdx(null)
+  }
+
+  const customTotal = customTargets.Controller + customTargets.Sentinel + customTargets.Initiator + customTargets.Duelist
   const analysis = useMemo(() => analyzeTeamComposition(agents, db.maps), [agents, db.maps])
 
   const handleSave = () => {
+    const compName = `${COMP_PRESETS.find((p) => p.id === presetId)?.shortLabel ?? 'Balanced'} • ${selectedMap?.displayName}`
+    const compRecord: SavedTeamComp = {
+      id: `comp-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      name: compName,
+      presetId,
+      mapName: selectedMap?.displayName || 'Ascent',
+      strategyBias,
+      score: analysis.score,
+      grade: analysis.grade,
+      slots: slots.map((s) => ({
+        playerName: s.playerName || 'Player',
+        preferredRole: s.preferredRole,
+        locked: s.locked,
+        agentName: s.agent.displayName,
+        agentRole: s.agent.role.displayName,
+      })),
+    }
+    setSavedComps(saveTeamComp(compRecord))
+
     saveChallenge({
       id: `5stack-${Date.now()}`,
       createdAt: new Date().toISOString(),
       mode: 'five-stack',
-      title: `Five Stack Draft (${analysis.grade} • ${analysis.score}/100)`,
-      summary: agents.map((a, i) => `${playerNames[i] || `P${i + 1}`}: ${a.displayName}`).join(' | '),
-      players: agents.map((a, i) => ({
-        playerName: playerNames[i] || `Player ${i + 1}`,
-        agentName: a.displayName,
-        agentRole: a.role.displayName,
-        agentIcon: a.displayIcon,
+      title: `5-Stack Balanced Comp (${analysis.grade} • ${analysis.score}/100)`,
+      mapName: selectedMap?.displayName,
+      summary: slots.map((s) => `${s.playerName}: ${s.agent.displayName}`).join(' | '),
+      players: slots.map((s) => ({
+        playerName: s.playerName || 'Player',
+        agentName: s.agent.displayName,
+        agentRole: s.agent.role.displayName,
+        agentIcon: s.agent.displayIcon,
       })),
       teamAnalysis: {
         scoreLabel: `${analysis.score}/100 (${analysis.grade})`,
@@ -737,45 +902,62 @@ export function FiveStackRoulettePanel() {
     })
   }
 
+  const loadSavedComp = (comp: SavedTeamComp) => {
+    const resolvedSlots: BalancedPlayerSlot[] = comp.slots.map((cs, i) => ({
+      playerName: cs.playerName,
+      preferredRole: cs.preferredRole,
+      locked: true,
+      agent: db.agents.find((a) => a.displayName === cs.agentName) ?? db.agents[i],
+      fitReason: 'Loaded from Saved Compositions',
+    }))
+    setPresetId(comp.presetId)
+    setMapName(comp.mapName)
+    setStrategyBias(comp.strategyBias)
+    rerunBuilder(comp.presetId, resolvedSlots)
+    pushToast(`Loaded "${comp.name}"`, 'success')
+  }
+
   const shareText =
-    `TACTICAL LOADOUT LAB — 5-STACK COMP (${analysis.score}/100 ${analysis.grade})\n` +
-    agents.map((a, i) => `• ${playerNames[i] || `Player ${i + 1}`}: ${a.displayName} [${a.role.displayName}]`).join('\n') +
-    `\nRoles: ${Object.entries(analysis.roles).map(([k, v]) => `${k}:${v}`).join(' | ')}`
+    `TACTICAL LOADOUT LAB — 5-STACK BALANCED COMP (${selectedMap?.displayName} • ${analysis.score}/100 ${analysis.grade})\n` +
+    slots.map((s) => `• ${s.playerName}: ${s.agent.displayName} [${s.agent.role.displayName}]`).join('\n') +
+    `\nRoles: Controller ${buildState.actualRoles.Controller}/${buildState.targets.Controller} | Sentinel ${buildState.actualRoles.Sentinel}/${buildState.targets.Sentinel} | Initiator ${buildState.actualRoles.Initiator}/${buildState.targets.Initiator} | Duelist ${buildState.actualRoles.Duelist}/${buildState.targets.Duelist}`
 
   return (
     <div className="space-y-5">
       <TacticalCard className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-xl font-bold uppercase text-white">5-Stack Unique Agent Roulette</h3>
+            <h3 className="font-display text-xl sm:text-2xl font-bold uppercase text-white">
+              Five Stack Balanced Team Builder
+            </h3>
             <p className="text-xs text-slate-400">
-              Lock individual players and partial-reroll the rest, or spin a fresh 5-unique-agent team.
+              Enforces competitive role distribution (no accidental 3+ Sentinel or 4+ Duelist stacks), supports locks, swaps & map recommendations.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={partialReroll}
+              onClick={handleGenerateFreshTeam}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#ff4655] hover:bg-[#e13b49] text-white text-xs font-bold uppercase cursor-pointer"
             >
-              <RefreshCw className="w-4 h-4" />
-              Partial Reroll
+              <Dices className="w-4 h-4" />
+              Generate Balanced Team
             </button>
             <button
               type="button"
-              onClick={fullReroll}
+              onClick={handleRegenerateUnlocked}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-bold uppercase cursor-pointer"
             >
-              <Dices className="w-4 h-4" />
-              Full Reroll
+              <RefreshCw className="w-4 h-4" />
+              Regenerate
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-white cursor-pointer"
             >
               <BookmarkPlus className="w-4 h-4 text-emerald-400" />
-              Save
+              Save Composition
             </button>
             <button
               type="button"
@@ -788,57 +970,275 @@ export function FiveStackRoulettePanel() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {agents.map((ag, idx) => (
-            <div
-              key={`${ag.uuid}-${idx}`}
-              className={`rounded-xl p-3.5 border transition-all flex flex-col justify-between space-y-3 ${
-                locked[idx] ? 'bg-[#ff4655]/10 border-[#ff4655]/50' : 'bg-black/40 border-white/10'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  value={playerNames[idx]}
-                  onChange={(e) => {
-                    const next = [...playerNames]
-                    next[idx] = e.target.value
-                    setPlayerNames(next)
-                  }}
-                  className="w-full bg-transparent border-b border-white/15 pb-1 text-xs font-mono-tactical text-white focus:border-[#ff4655] focus:outline-none"
-                  aria-label={`Player ${idx + 1} name`}
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleLock(idx)}
-                  className={`p-1.5 rounded-lg border shrink-0 cursor-pointer ${
-                    locked[idx] ? 'bg-[#ff4655] border-[#ff4655] text-white' : 'bg-white/5 border-white/10 text-slate-400'
-                  }`}
-                  aria-label={locked[idx] ? 'Unlock agent' : 'Lock agent'}
-                >
-                  {locked[idx] ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-
-              <div className="text-center space-y-2">
-                <SafeImage
-                  src={ag.fullPortrait || ag.displayIcon}
-                  alt={ag.displayName}
-                  className="w-24 h-28 mx-auto rounded-lg object-cover bg-black/50 border border-white/10"
-                />
-                <div className="font-display text-xl font-bold uppercase text-white">{ag.displayName}</div>
-                <RoleBadge role={ag.role.displayName} />
-              </div>
+        {/* Tactical Composition Presets + Map + Strategy Controls */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2 border-t border-white/10">
+          <div className="lg:col-span-7 space-y-2">
+            <span className="text-[11px] font-mono-tactical uppercase text-slate-400">
+              Competitive Tactical Composition Preset
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {COMP_PRESETS.map((preset) => {
+                const active = presetId === preset.id
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handlePresetChange(preset.id)}
+                    className={`p-2.5 rounded-lg border text-left cursor-pointer transition-all ${
+                      active
+                        ? 'bg-[#ff4655]/20 border-[#ff4655] text-white'
+                        : 'bg-[#090b10] border-white/10 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{preset.shortLabel}</div>
+                    <div className="text-[10px] font-mono-tactical text-slate-400 mt-0.5">
+                      {preset.id === 'custom'
+                        ? 'Experimental'
+                        : `${preset.targets.Controller}C-${preset.targets.Sentinel}S-${preset.targets.Initiator}I-${preset.targets.Duelist}D`}
+                    </div>
+                  </button>
+                )
+              })}
             </div>
-          ))}
+          </div>
+
+          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="font-mono-tactical uppercase text-slate-400">Target Map</span>
+              <select
+                value={selectedMap?.displayName}
+                onChange={(e) => {
+                  const nextMap = db.maps.find((m) => m.displayName === e.target.value)
+                  setMapName(e.target.value)
+                  rerunBuilder(presetId, slots, customTargets, nextMap, strategyBias)
+                }}
+                className="w-full rounded-lg bg-[#090b10] border border-white/15 px-3 py-2 text-white"
+              >
+                {db.maps.map((m) => (
+                  <option key={m.uuid} value={m.displayName}>
+                    {m.displayName} ({m.validSites.join('/')})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-mono-tactical uppercase text-slate-400">Team Strategy</span>
+              <select
+                value={strategyBias}
+                onChange={(e) => {
+                  const nextStrat = e.target.value as TeamStrategyBias
+                  setStrategyBias(nextStrat)
+                  rerunBuilder(presetId, slots, customTargets, selectedMap, nextStrat)
+                }}
+                className="w-full rounded-lg bg-[#090b10] border border-white/15 px-3 py-2 text-white"
+              >
+                {STRATEGY_BIASES.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {/* Custom Experimental Role Quotas */}
+        {presetId === 'custom' && (
+          <div className="rounded-xl bg-amber-950/20 border border-amber-400/35 p-3.5 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono-tactical uppercase text-amber-300">
+                Custom Experimental Role Targets (Sum: {customTotal}/5)
+              </span>
+              <span className="text-[11px] text-amber-200/80">
+                Experimental mode — standard competitive guardrails relaxed
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(['Controller', 'Sentinel', 'Initiator', 'Duelist'] as AgentRoleName[]).map((r) => (
+                <label key={r} className="rounded bg-black/40 border border-white/10 p-2 flex items-center justify-between">
+                  <span className="text-slate-200">{r}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    value={customTargets[r]}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(5, Number(e.target.value)))
+                      const nextCustom = { ...customTargets, [r]: val }
+                      setCustomTargets(nextCustom)
+                      if (
+                        nextCustom.Controller + nextCustom.Sentinel + nextCustom.Initiator + nextCustom.Duelist === 5
+                      ) {
+                        rerunBuilder('custom', slots, nextCustom)
+                      }
+                    }}
+                    className="w-12 rounded bg-[#090b10] border border-white/15 px-2 py-1 text-center text-white font-mono-tactical"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Live Composition Summary HUD: Controller 1/1, Sentinel 1/1, Initiator 1/1, Duelist 2/2 */}
+        <div className="rounded-xl bg-black/45 border border-white/10 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-mono-tactical uppercase text-cyan-300">
+              {buildState.isBalanced ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 text-amber-400" />
+              )}
+              {buildState.rebalanceNote}
+            </span>
+            <span className="text-[11px] font-mono-tactical text-slate-400">
+              Unique Agents: {new Set(agents.map((a) => a.uuid)).size}/5
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono-tactical">
+            {(['Controller', 'Sentinel', 'Initiator', 'Duelist'] as AgentRoleName[]).map((r) => {
+              const cur = buildState.actualRoles[r]
+              const tgt = buildState.targets[r]
+              const met = cur === tgt
+              return (
+                <div
+                  key={r}
+                  className={`rounded-lg px-3 py-2 border flex items-center justify-between ${
+                    met
+                      ? 'bg-emerald-950/25 border-emerald-500/35 text-emerald-200'
+                      : 'bg-amber-950/25 border-amber-500/35 text-amber-200'
+                  }`}
+                >
+                  <span>{r}</span>
+                  <span className="font-bold">
+                    {cur}/{tgt}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Five Player Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {slots.map((slot, idx) => {
+            const ag = slot.agent
+            const isSwapOpen = swapPickerIdx === idx
+            return (
+              <div
+                key={`${idx}-${ag.uuid}`}
+                className={`rounded-xl p-3.5 border transition-all flex flex-col justify-between space-y-3 ${
+                  slot.locked ? 'bg-[#ff4655]/10 border-[#ff4655]/50' : 'bg-black/40 border-white/10'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      value={slot.playerName}
+                      onChange={(e) => updatePlayerName(idx, e.target.value)}
+                      className="w-full bg-transparent border-b border-white/15 pb-1 text-xs font-mono-tactical text-white focus:border-[#ff4655] focus:outline-none"
+                      aria-label={`Player ${idx + 1} name`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleLock(idx)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono-tactical shrink-0 cursor-pointer ${
+                        slot.locked
+                          ? 'bg-[#ff4655] border-[#ff4655] text-white'
+                          : 'bg-white/5 border-white/10 text-slate-300'
+                      }`}
+                      aria-label={slot.locked ? 'Unlock agent' : 'Lock agent'}
+                    >
+                      {slot.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      {slot.locked ? 'Locked' : 'Lock Agent'}
+                    </button>
+                  </div>
+
+                  <select
+                    value={slot.preferredRole}
+                    onChange={(e) => updatePreferredRole(idx, e.target.value as 'Any' | AgentRoleName)}
+                    className="w-full rounded bg-[#090b10] border border-white/10 px-2 py-1.5 text-[11px] text-slate-300"
+                    aria-label={`Preferred role for ${slot.playerName}`}
+                  >
+                    <option value="Any">Pref Role: Auto-Balance</option>
+                    <option value="Controller">Pref: Controller</option>
+                    <option value="Sentinel">Pref: Sentinel</option>
+                    <option value="Initiator">Pref: Initiator</option>
+                    <option value="Duelist">Pref: Duelist</option>
+                  </select>
+                </div>
+
+                <div className="text-center space-y-1.5">
+                  <SafeImage
+                    src={ag.fullPortrait || ag.displayIcon}
+                    alt={ag.displayName}
+                    className="w-28 h-28 mx-auto rounded-lg object-contain object-top bg-gradient-to-b from-[#1a202e] to-black/60 border border-white/10 p-1"
+                  />
+                  <div className="font-display text-xl font-bold uppercase text-white">{ag.displayName}</div>
+                  <RoleBadge role={ag.role.displayName} />
+                  {slot.fitReason && <div className="text-[10px] text-slate-400">{slot.fitReason}</div>}
+                </div>
+
+                <div className="space-y-1.5 pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setSwapPickerIdx(isSwapOpen ? null : idx)}
+                    className="w-full py-1.5 rounded-lg bg-white/5 hover:bg-cyan-500/15 border border-white/10 text-[11px] font-semibold text-slate-200 cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400" />
+                    Swap Agent
+                  </button>
+
+                  {isSwapOpen && (
+                    <div className="rounded-lg bg-[#090b10] border border-cyan-400/40 p-2 space-y-2 text-[11px]">
+                      <div className="text-cyan-300 font-mono-tactical uppercase">Swap with Teammate:</div>
+                      <div className="flex flex-wrap gap-1">
+                        {slots.map((other, oIdx) =>
+                          oIdx === idx ? null : (
+                            <button
+                              key={oIdx}
+                              type="button"
+                              onClick={() => handleSwapTwoPositions(idx, oIdx)}
+                              className="px-2 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 cursor-pointer"
+                            >
+                              {other.agent.displayName}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                      <div className="text-slate-400 font-mono-tactical uppercase pt-1">Or Pick Agent:</div>
+                      <select
+                        value=""
+                        onChange={(e) => handleSwapToNewAgent(idx, e.target.value)}
+                        className="w-full rounded bg-black border border-white/15 px-2 py-1.5 text-white"
+                      >
+                        <option value="" disabled>
+                          Select replacement agent...
+                        </option>
+                        {db.agents.map((opt) => (
+                          <option key={opt.uuid} value={opt.displayName}>
+                            {opt.displayName} ({opt.role.displayName})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
         </div>
       </TacticalCard>
 
-      {/* Team Composition Analysis */}
+      {/* Team Composition Analysis & Map Synergy */}
       <TacticalCard accent="cyan" className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
           <div>
             <h4 className="font-display text-lg font-bold uppercase text-white">Team Composition Analysis</h4>
-            <p className="text-xs text-slate-400">Role distribution, synergy combos & weaknesses</p>
+            <p className="text-xs text-slate-400">
+              Live tactical rating, utility combos & {selectedMap?.displayName} playbook readiness
+            </p>
           </div>
           <div className="flex items-center gap-3">
             <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 font-mono-tactical text-xs font-bold">
@@ -847,18 +1247,9 @@ export function FiveStackRoulettePanel() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {Object.entries(analysis.roles).map(([role, cnt]) => (
-            <div key={role} className="rounded-lg bg-black/40 border border-white/10 p-3 text-center">
-              <div className="text-[11px] font-mono-tactical uppercase text-slate-400">{role}s</div>
-              <div className="font-display text-2xl font-bold text-white">{cnt}</div>
-            </div>
-          ))}
-        </div>
-
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div className="space-y-1.5">
-            <div className="font-mono-tactical uppercase text-emerald-400">Strengths & Synergies</div>
+            <div className="font-mono-tactical uppercase text-emerald-400">Strengths & Utility Combos</div>
             {analysis.strengths.map((s, i) => (
               <div key={i} className="text-slate-200">• {s}</div>
             ))}
@@ -876,13 +1267,64 @@ export function FiveStackRoulettePanel() {
                 </div>
               ))
             ) : (
-              <div className="text-emerald-300">Balanced competitive composition across all four tactical roles.</div>
+              <div className="text-emerald-300">
+                Balanced competitive composition across Controller, Sentinel, Initiator & Duelist roles.
+              </div>
             )}
           </div>
         </div>
       </TacticalCard>
 
-      <ShareModal open={shareOpen} onClose={() => setShareOpen(false)} title="Share 5-Stack Draft" shareText={shareText} />
+      {/* Saved 5-Stack Compositions */}
+      {savedComps.length > 0 && (
+        <TacticalCard className="p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="font-display text-lg font-bold uppercase text-white flex items-center gap-2">
+              <FolderOpen className="w-4 h-4 text-emerald-400" />
+              Saved Five-Stack Compositions ({savedComps.length})
+            </h4>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {savedComps.map((comp) => (
+              <div key={comp.id} className="rounded-xl bg-black/40 border border-white/10 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-white">{comp.name}</div>
+                  <span className="font-mono-tactical text-cyan-300">{comp.grade} • {comp.score}</span>
+                </div>
+                <div className="text-slate-300">
+                  {comp.slots.map((s) => `${s.playerName}: ${s.agentName}`).join(' • ')}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => loadSavedComp(comp)}
+                    className="px-3 py-1.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-white cursor-pointer"
+                  >
+                    Load Composition
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/lab?tab=synergy&compId=${encodeURIComponent(comp.id)}`)}
+                    className="px-3 py-1.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 cursor-pointer"
+                  >
+                    Open in Synergy Lab →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSavedComps(deleteTeamComp(comp.id))}
+                    className="p-1.5 rounded bg-red-950/30 border border-red-500/30 text-red-300 cursor-pointer ml-auto"
+                    aria-label="Delete saved composition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </TacticalCard>
+      )}
+
+      <ShareModal open={shareOpen} onClose={() => setShareOpen(false)} title="Share 5-Stack Comp" shareText={shareText} />
     </div>
   )
 }
