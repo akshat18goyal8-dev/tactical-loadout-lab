@@ -166,8 +166,8 @@ export async function deleteAnnotatedProject(id: string): Promise<void> {
 }
 
 /**
- * Downscales huge uploaded JPG/PNG screenshots safely to max 1600px width
- * while keeping crisp clarity for aiming references & crosshairs.
+ * Downscales and optimizes uploaded JPG/PNG/WebP screenshots cleanly to max 1600px width,
+ * encoding as WebP when supported by the browser (saving ~40-65% database size) with JPEG fallback.
  */
 export function readAndOptimizeScreenshotFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -195,8 +195,13 @@ export function readAndOptimizeScreenshotFile(file: File): Promise<string> {
           return
         }
         ctx.drawImage(img, 0, 0, w, h)
+        const webpUrl = canvas.toDataURL('image/webp', 0.88)
+        if (webpUrl.startsWith('data:image/webp')) {
+          resolve(webpUrl)
+          return
+        }
         const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
-        resolve(canvas.toDataURL(mime, 0.9))
+        resolve(canvas.toDataURL(mime, 0.88))
       }
       img.onerror = () => reject(new Error('Invalid image file.'))
       img.src = rawUrl
@@ -206,8 +211,9 @@ export function readAndOptimizeScreenshotFile(file: File): Promise<string> {
 }
 
 export const ANNOTATION_COLOR_HEX: Record<AnnotationItem['color'], string> = {
-  blue: '#3b82f6',
   red: '#ff4655',
+  yellow: '#facc15',
+  blue: '#3b82f6',
   green: '#22c55e',
   amber: '#f59e0b',
   violet: '#a855f7',

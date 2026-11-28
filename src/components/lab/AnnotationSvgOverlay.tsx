@@ -25,7 +25,7 @@ export function AnnotationSvgOverlay({
       preserveAspectRatio="none"
     >
       <defs>
-        {(['blue', 'red', 'green', 'amber', 'violet', 'white'] as const).map((colorKey) => (
+        {(['red', 'yellow', 'blue', 'green', 'amber', 'violet', 'white'] as const).map((colorKey) => (
           <marker
             key={colorKey}
             id={`tll-arrow-${colorKey}`}
@@ -196,7 +196,7 @@ export function AnnotationSvgOverlay({
           )
         }
 
-        if (item.tool === 'red-crosshair') {
+        if (item.tool === 'red-crosshair' || item.tool === 'yellow-crosshair') {
           const r = item.radius ?? 4.5
           return (
             <g key={item.id} {...pointerProps}>
@@ -205,21 +205,21 @@ export function AnnotationSvgOverlay({
                 cy={item.y}
                 r={r}
                 fill={hex}
-                fillOpacity={0.12}
+                fillOpacity={0.14}
                 stroke={hex}
-                strokeWidth={isSelected ? 1.0 : 0.7}
+                strokeWidth={isSelected ? 1.0 : 0.75}
               />
-              <line x1={item.x - r * 1.4} y1={item.y} x2={item.x - 1.2} y2={item.y} stroke={hex} strokeWidth="0.7" />
-              <line x1={item.x + 1.2} y1={item.y} x2={item.x + r * 1.4} y2={item.y} stroke={hex} strokeWidth="0.7" />
-              <line x1={item.x} y1={item.y - r * 1.4} x2={item.x} y2={item.y - 1.2} stroke={hex} strokeWidth="0.7" />
-              <line x1={item.x} y1={item.y + 1.2} x2={item.x} y2={item.y + r * 1.4} stroke={hex} strokeWidth="0.7" />
-              <circle cx={item.x} cy={item.y} r="0.8" fill="#ffffff" />
+              <line x1={item.x - r * 1.4} y1={item.y} x2={item.x - 1.2} y2={item.y} stroke={hex} strokeWidth="0.75" />
+              <line x1={item.x + 1.2} y1={item.y} x2={item.x + r * 1.4} y2={item.y} stroke={hex} strokeWidth="0.75" />
+              <line x1={item.x} y1={item.y - r * 1.4} x2={item.x} y2={item.y - 1.2} stroke={hex} strokeWidth="0.75" />
+              <line x1={item.x} y1={item.y + 1.2} x2={item.x} y2={item.y + r * 1.4} stroke={hex} strokeWidth="0.75" />
+              <circle cx={item.x} cy={item.y} r="0.85" fill="#ffffff" />
               {item.label && (
                 <text
                   x={item.x}
                   y={Math.min(97, item.y + r + 3.2)}
                   textAnchor="middle"
-                  fill="#ffffff"
+                  fill={hex}
                   fontSize={fz * 0.92}
                   fontWeight="700"
                   paintOrder="stroke"
@@ -258,24 +258,44 @@ export function AnnotationSvgOverlay({
           )
         }
 
-        if (item.tool === 'start-marker' || item.tool === 'utility-marker') {
-          const r = item.tool === 'start-marker' ? 2.4 : 2.5
+        if (
+          item.tool === 'start-marker' ||
+          item.tool === 'red-circle' ||
+          item.tool === 'utility-marker' ||
+          item.tool === 'blue-marker'
+        ) {
+          const isStartCircle = item.tool === 'start-marker' || item.tool === 'red-circle'
+          const r = isStartCircle ? 2.6 : 2.5
           return (
             <g key={item.id} {...pointerProps}>
               <circle
                 cx={item.x}
                 cy={item.y}
-                r={r + 1.6}
+                r={r + 1.8}
                 fill={hex}
-                fillOpacity={0.24}
+                fillOpacity={0.22}
                 stroke={isSelected ? '#ffffff' : hex}
-                strokeWidth={isSelected ? 0.8 : 0.4}
+                strokeWidth={isSelected ? 0.85 : 0.55}
               />
-              <circle cx={item.x} cy={item.y} r={r} fill={hex} stroke="#08090c" strokeWidth="0.6" />
+              {isStartCircle ? (
+                <circle cx={item.x} cy={item.y} r={r} fill="none" stroke={hex} strokeWidth="0.95" />
+              ) : (
+                <rect
+                  x={item.x - r * 0.85}
+                  y={item.y - r * 0.85}
+                  width={r * 1.7}
+                  height={r * 1.7}
+                  rx="0.5"
+                  fill={hex}
+                  stroke="#08090c"
+                  strokeWidth="0.5"
+                />
+              )}
+              {isStartCircle && <circle cx={item.x} cy={item.y} r="0.9" fill={hex} />}
               {item.label && (
                 <text
                   x={item.x}
-                  y={Math.min(97, item.y + r + 4.2)}
+                  y={Math.min(97, item.y + r + 4.4)}
                   textAnchor="middle"
                   fill="#ffffff"
                   fontSize={fz * 0.9}

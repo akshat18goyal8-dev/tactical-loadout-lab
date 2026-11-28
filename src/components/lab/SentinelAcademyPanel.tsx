@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { CheckCircle2, RefreshCw, Shield, ShieldCheck, Swords, Wrench } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { CheckCircle2, Edit3, Eye, RefreshCw, Shield, ShieldAlert, ShieldCheck, Wrench } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
-import { SENTINEL_SETUPS } from '../../data/sentinelSetupsData'
-import type { LineupDifficulty, SentinelName, SentinelSetupCategory } from '../../types/lab'
+import { CONTENT_STORE_EVENT, getMergedSentinelSetups } from '../../services/contentStore'
+import type { LineupDifficulty, SentinelName, SentinelSetup, SentinelSetupCategory } from '../../types/lab'
 import { RoleBadge, TacticalCard } from '../layout/TacticalCard'
 import { SafeImage } from '../shared/SafeImage'
 import { TacticalVisualViewer } from './TacticalVisualViewer'
@@ -22,9 +22,18 @@ const CATEGORIES: ('All' | SentinelSetupCategory)[] = [
 
 export function SentinelAcademyPanel() {
   const { db } = useGameData()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const paramAgent = searchParams.get('agent') as SentinelName | null
   const paramSetupId = searchParams.get('setup')
+
+  const [allSetups, setAllSetups] = useState<SentinelSetup[]>(() => getMergedSentinelSetups())
+
+  useEffect(() => {
+    const sync = () => setAllSetups(getMergedSentinelSetups())
+    window.addEventListener(CONTENT_STORE_EVENT, sync)
+    return () => window.removeEventListener(CONTENT_STORE_EVENT, sync)
+  }, [])
 
   const [agentFilter, setAgentFilter] = useState<'All' | SentinelName>(
     paramAgent && SENTINEL_ROSTER.includes(paramAgent) ? paramAgent : 'All',
@@ -41,7 +50,7 @@ export function SentinelAcademyPanel() {
   }, [paramAgent])
 
   const filtered = useMemo(() => {
-    return SENTINEL_SETUPS.filter((s) => {
+    return allSetups.filter((s) => {
       if (agentFilter !== 'All' && s.agentName !== agentFilter) return false
       if (mapFilter !== 'All' && s.mapName !== mapFilter) return false
       if (categoryFilter !== 'All' && s.category !== categoryFilter) return false
@@ -57,9 +66,9 @@ export function SentinelAcademyPanel() {
       }
       return true
     })
-  }, [agentFilter, mapFilter, categoryFilter, diffFilter, search])
+  }, [allSetups, agentFilter, mapFilter, categoryFilter, diffFilter, search])
 
-  const [selectedId, setSelectedId] = useState<string>(paramSetupId || SENTINEL_SETUPS[0].id)
+  const [selectedId, setSelectedId] = useState<string>(paramSetupId || allSetups[0]?.id || '')
 
   useEffect(() => {
     if (paramSetupId) setSelectedId(paramSetupId)
@@ -81,8 +90,8 @@ export function SentinelAcademyPanel() {
   )
 
   const availableMaps = useMemo(
-    () => Array.from(new Set(SENTINEL_SETUPS.map((s) => s.mapName))).sort(),
-    [],
+    () => Array.from(new Set(allSetups.map((s) => s.mapName))).sort(),
+    [allSetups],
   )
 
   return (
@@ -100,7 +109,7 @@ export function SentinelAcademyPanel() {
             </h2>
           </div>
           <span className="px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-xs font-mono-tactical text-cyan-200">
-            {SENTINEL_SETUPS.length} Multi-Utility Setups • {SENTINEL_ROSTER.length} Sentinels
+            {allSetups.length} Multi-Utility Setups • {SENTINEL_ROSTER.length} Sentinels
           </span>
         </div>
 
@@ -116,12 +125,12 @@ export function SentinelAcademyPanel() {
             }`}
           >
             <div className="font-display text-lg font-bold uppercase">ALL</div>
-            <div className="text-[10px] font-mono-tactical text-slate-400">{SENTINEL_SETUPS.length} Setups</div>
+            <div className="text-[10px] font-mono-tactical text-slate-400">{allSetups.length} Setups</div>
           </button>
 
           {SENTINEL_ROSTER.map((sName) => {
             const ag = db.agents.find((a) => a.displayName === sName)
-            const count = SENTINEL_SETUPS.filter((s) => s.agentName === sName).length
+            const count = allSetups.filter((s) => s.agentName === sName).length
             const active = agentFilter === sName
             return (
               <button
@@ -231,10 +240,25 @@ export function SentinelAcademyPanel() {
                     <h3 className="font-display text-2xl font-bold uppercase text-white mt-1">{activeSetup.title}</h3>
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1 text-[11px] font-mono-tactical px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {activeSetup.patchCompatibility}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-mono-tactical px-2.5 py-1 rounded-full border ${
+                      activeSetup.verified
+                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                    }`}
+                  >
+                    {activeSetup.verified ? <CheckCircle2 className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+                    {activeSetup.verified ? activeSetup.patchCompatibility : 'Unverified Import'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/lab?tab=admin&editType=setup&editId=${encodeURIComponent(activeSetup.id)}`)}
+                    className="inline-flex items-center gap-1 text-[11px] font-mono-tactical px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-slate-200 cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" /> Edit Setup
+                  </button>
+                </div>
               </div>
 
               {/* Hybrid Step-by-Step Visual Viewer */}
@@ -249,8 +273,8 @@ export function SentinelAcademyPanel() {
             {/* Detailed Utility Reasoning Cards (Why Each Placement + Advantage) */}
             <TacticalCard className="p-5 space-y-3">
               <div className="font-display text-lg font-bold uppercase text-white flex items-center gap-2">
-                <Wrench className="w-4 h-4 text-amber-400" />
-                Utility Placement Breakdown (Why It Works)
+                <Wrench className="w-4 h-4 text-blue-400" />
+                Individual Ability Placements (Why Each Spot Works)
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 {activeSetup.utilities.map((u) => (
@@ -259,7 +283,7 @@ export function SentinelAcademyPanel() {
                       <span className="font-bold text-white">
                         #{u.order} {u.abilityName}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 font-mono-tactical text-[10px] text-amber-200">
+                      <span className="px-1.5 py-0.5 rounded bg-blue-500/15 border border-blue-400/35 font-mono-tactical text-[10px] text-blue-300">
                         [{u.keybind}]
                       </span>
                     </div>
@@ -275,28 +299,39 @@ export function SentinelAcademyPanel() {
               </div>
             </TacticalCard>
 
-            {/* Execute Trigger Chain & Counterplay */}
+            {/* Enemy Entry Detection + Retake/Fallback + Trigger Sequence */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <TacticalCard className="p-4 space-y-2">
+              <TacticalCard className="p-4 space-y-2.5">
                 <div className="font-mono-tactical uppercase text-[#ff7380] flex items-center gap-1.5">
-                  <Swords className="w-4 h-4" /> When Enemies Enter Site
+                  <Eye className="w-4 h-4" /> Enemy Entry Detection & Trigger Chain
                 </div>
-                {activeSetup.whenEnemiesEnter.map((step, i) => (
-                  <p key={i} className="text-slate-200 leading-relaxed">
-                    <span className="text-[#ff4655] font-mono-tactical font-bold mr-1.5">{i + 1}.</span>
-                    {step}
-                  </p>
-                ))}
+                <p className="text-slate-200 leading-relaxed bg-black/35 border border-white/10 rounded-lg p-2.5">
+                  {activeSetup.enemyEntryDetection}
+                </p>
+                <div className="space-y-1 pt-1">
+                  {activeSetup.whenEnemiesEnter.map((step, i) => (
+                    <p key={i} className="text-slate-300 leading-relaxed">
+                      <span className="text-[#ff4655] font-mono-tactical font-bold mr-1.5">{i + 1}.</span>
+                      {step}
+                    </p>
+                  ))}
+                </div>
               </TacticalCard>
 
-              <TacticalCard className="p-4 space-y-2">
+              <TacticalCard className="p-4 space-y-2.5">
                 <div className="font-mono-tactical uppercase text-cyan-300 flex items-center gap-1.5">
-                  <RefreshCw className="w-4 h-4" /> Counterplay & Adaptation
+                  <RefreshCw className="w-4 h-4" /> Retake, Fallback & Counterplay
                 </div>
-                <p className="text-slate-200 leading-relaxed">{activeSetup.counterplayVariation}</p>
-                <div className="pt-2 border-t border-white/10 text-emerald-300 flex items-center gap-1.5">
+                <p className="text-slate-200 leading-relaxed bg-black/35 border border-white/10 rounded-lg p-2.5">
+                  <strong className="text-cyan-200">Retake & Fallback:</strong> {activeSetup.retakeAndFallbackStrategy}
+                </p>
+                <div className="pt-1 text-emerald-300 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Anchor Safe Spot: {activeSetup.anchorPosition.callout}</span>
+                  <span>Recommended Anchor: {activeSetup.anchorPosition.callout} — {activeSetup.anchorPosition.note}</span>
+                </div>
+                <div className="pt-2 border-t border-white/10 text-[10px] font-mono-tactical text-slate-400">
+                  Attribution: {activeSetup.creatorAttribution} • {activeSetup.licenseInfo}
+                  {activeSetup.verificationDate ? ` • Verified ${activeSetup.verificationDate}` : ''}
                 </div>
               </TacticalCard>
             </div>

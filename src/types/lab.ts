@@ -23,23 +23,38 @@ export interface AgentTutorialContent {
 }
 
 export type LineupType = 'Attack' | 'Defense' | 'Post-plant' | 'Retake'
+export type LineupSide = 'Attack' | 'Defense'
+export type ExecutionType = 'Execute' | 'Post-plant' | 'Retake' | 'One-Way' | 'Clear / Disrupt' | 'Setup / Trap'
 export type LineupDifficulty = 'Easy' | 'Medium' | 'Hard'
 
-export type AnnotationColorKey = 'blue' | 'red' | 'green' | 'amber' | 'violet' | 'white'
+// Section 4 Consistent Color System:
+// Red Circle = Player starting position | Red Arrow = Movement / Facing | Yellow = Crosshair | Blue = Ability placement | Green = Landing / Effect zone
+export type AnnotationColorKey = 'red' | 'yellow' | 'blue' | 'green' | 'white' | 'amber' | 'violet'
 
 export type VisualAnnotationTool =
   | 'select'
+  | 'red-circle'
   | 'red-arrow'
-  | 'blue-arrow'
+  | 'yellow-crosshair'
+  | 'blue-marker'
   | 'green-landing'
-  | 'red-crosshair'
   | 'step-number'
-  | 'start-marker'
-  | 'utility-marker'
   | 'movement-line'
   | 'trajectory-path'
   | 'text-label'
   | 'highlight-zone'
+  // Legacy aliases retained cleanly so previously saved Studio annotations continue rendering
+  | 'blue-arrow'
+  | 'red-crosshair'
+  | 'start-marker'
+  | 'utility-marker'
+
+export interface ContentProvenance {
+  sourceUrl?: string
+  creatorAttribution?: string
+  licenseInfo?: string
+  verificationDate?: string
+}
 
 export interface AnnotationItem {
   id: string
@@ -75,18 +90,21 @@ export interface LineupAbilityConfig {
   releaseCue: string
 }
 
-export interface TacticalLineup {
+export interface TacticalLineup extends ContentProvenance {
   id: string
   title: string
   agentName: string
   abilityName: string
   abilitySlot: string
   mapName: string
-  site: string
+  site: string // A | B | C | Mid
   type: LineupType
+  side?: LineupSide
+  executionType?: ExecutionType
   difficulty: LineupDifficulty
   startingPosition: string
   startingCallout?: string
+  facingDirection?: string
   crosshairPlacement: string
   aimReference: string
   movementInstruction: string
@@ -95,6 +113,7 @@ export interface TacticalLineup {
   patchCompatibility: string
   verified: boolean
   author?: string
+  isCustomAdmin?: boolean
   minimapCoords: {
     fromX: number // 0-100 percentage on minimap
     fromY: number
@@ -134,7 +153,7 @@ export interface SentinelUtilityNode {
   zoneRadius?: number
 }
 
-export interface SentinelSetup {
+export interface SentinelSetup extends ContentProvenance {
   id: string
   title: string
   agentName: SentinelName
@@ -144,6 +163,7 @@ export interface SentinelSetup {
   difficulty: LineupDifficulty
   patchCompatibility: string
   verified: boolean
+  isCustomAdmin?: boolean
   siteOverviewSummary: string
   anchorPosition: {
     callout: string
@@ -160,7 +180,10 @@ export interface SentinelSetup {
   }[]
   utilities: SentinelUtilityNode[]
   whenEnemiesEnter: string[]
+  enemyEntryDetection?: string
+  retakeAndFallbackStrategy?: string
   counterplayVariation: string
+  videoRefUrl?: string
 }
 
 export interface StepScreenshotOverride {

@@ -23,8 +23,7 @@ import {
 } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
 import { useToast } from '../../context/ToastContext'
-import { VERIFIED_LINEUPS } from '../../data/lineupsData'
-import { SENTINEL_SETUPS } from '../../data/sentinelSetupsData'
+import { CONTENT_STORE_EVENT, getMergedLineups, getMergedSentinelSetups } from '../../services/contentStore'
 import {
   ANNOTATION_COLOR_HEX,
   deleteAnnotatedProject,
@@ -35,7 +34,7 @@ import {
   saveAnnotatedProject,
   saveStepScreenshotOverride,
 } from '../../services/mediaStorage'
-import { addUserLineup, getUserLineups } from '../../services/storage'
+import { addUserLineup } from '../../services/storage'
 import type {
   AnnotationColorKey,
   AnnotationItem,
@@ -54,26 +53,25 @@ const TOOLS: {
   icon: React.ComponentType<{ className?: string }>
 }[] = [
   { id: 'select', label: 'Select / Move', defaultColor: 'white', icon: MousePointer2 },
-  { id: 'red-arrow', label: 'Red Arrow', defaultColor: 'red', icon: ArrowUpRight },
-  { id: 'blue-arrow', label: 'Blue Arrow', defaultColor: 'blue', icon: MoveRight },
-  { id: 'green-landing', label: 'Landing Spot', defaultColor: 'green', icon: Target },
-  { id: 'red-crosshair', label: 'Crosshair Ref', defaultColor: 'red', icon: Crosshair },
-  { id: 'step-number', label: 'Step Number', defaultColor: 'white', icon: Hash },
-  { id: 'start-marker', label: 'Start Marker', defaultColor: 'blue', icon: MapPin },
-  { id: 'utility-marker', label: 'Utility Marker', defaultColor: 'amber', icon: Sparkles },
-  { id: 'movement-line', label: 'Movement Line', defaultColor: 'blue', icon: MoveRight },
-  { id: 'trajectory-path', label: 'Trajectory Arc', defaultColor: 'amber', icon: Spline },
+  { id: 'red-circle', label: 'Red Circle (Start Pos)', defaultColor: 'red', icon: MapPin },
+  { id: 'red-arrow', label: 'Red Arrow (Facing / Move)', defaultColor: 'red', icon: ArrowUpRight },
+  { id: 'yellow-crosshair', label: 'Yellow Marker (Crosshair)', defaultColor: 'yellow', icon: Crosshair },
+  { id: 'blue-marker', label: 'Blue Marker (Ability)', defaultColor: 'blue', icon: Sparkles },
+  { id: 'green-landing', label: 'Green Marker (Landing)', defaultColor: 'green', icon: Target },
+  { id: 'step-number', label: 'Step Number (1..5)', defaultColor: 'white', icon: Hash },
+  { id: 'movement-line', label: 'Movement Line', defaultColor: 'red', icon: MoveRight },
+  { id: 'trajectory-path', label: 'Trajectory Arc', defaultColor: 'blue', icon: Spline },
   { id: 'text-label', label: 'Text Label', defaultColor: 'white', icon: Type },
-  { id: 'highlight-zone', label: 'Highlight Zone', defaultColor: 'violet', icon: SquareDashed },
+  { id: 'highlight-zone', label: 'Effect / Highlight Zone', defaultColor: 'green', icon: SquareDashed },
 ]
 
 const COLOR_OPTIONS: { key: AnnotationColorKey; label: string; meaning: string }[] = [
-  { key: 'blue', label: 'Blue', meaning: 'Stand / Movement' },
-  { key: 'red', label: 'Red', meaning: 'Crosshair / Aim / Threat' },
-  { key: 'green', label: 'Green', meaning: 'Landing / Success Zone' },
-  { key: 'amber', label: 'Amber', meaning: 'Utility / Bounce' },
-  { key: 'violet', label: 'Violet', meaning: 'Wire / Sightline Zone' },
+  { key: 'red', label: 'Red', meaning: 'Starting Circle / Direction Arrow' },
+  { key: 'yellow', label: 'Yellow', meaning: 'Crosshair Placement' },
+  { key: 'blue', label: 'Blue', meaning: 'Ability Placement' },
+  { key: 'green', label: 'Green', meaning: 'Landing / Effect Zone' },
   { key: 'white', label: 'White', meaning: 'Step Numbers / Labels' },
+  { key: 'violet', label: 'Violet', meaning: 'Sightline / Extra' },
 ]
 
 function isTwoPointTool(tool: VisualAnnotationTool): boolean {
@@ -85,6 +83,9 @@ export function AnnotatedScreenshotEditor() {
   const { pushToast } = useToast()
   const [searchParams] = useSearchParams()
 
+  const allLineups = useMemo(() => getMergedLineups(), [])
+  const allSetups = useMemo(() => getMergedSentinelSetups(), [])
+
   const initTargetType = (searchParams.get('targetType') as 'standalone' | 'lineup' | 'setup') || 'standalone'
   const initTargetId = searchParams.get('targetId') || ''
   const initStep = Number(searchParams.get('step')) || 1
@@ -95,16 +96,16 @@ export function AnnotatedScreenshotEditor() {
   const [agentName, setAgentName] = useState(searchParams.get('agent') || 'Sova')
   const [site, setSite] = useState(searchParams.get('site') || 'A')
   const [title, setTitle] = useState('Custom Annotated Tactical Screenshot')
-  const [instructions, setInstructions] = useState('Stand at blue pin, aim at red crosshair landmark, release per step markers.')
+  const [instructions, setInstructions] = useState('Red circle: Stand here -> Yellow marker: Aim here -> Green marker: Utility lands.')
 
   // Optional direct linking to an existing Lineup or Sentinel Setup Step
   const [targetType, setTargetType] = useState<'standalone' | 'lineup' | 'setup'>(initTargetType)
-  const [targetId, setTargetId] = useState<string>(initTargetId || VERIFIED_LINEUPS[0].id)
+  const [targetId, setTargetId] = useState<string>(initTargetId || allLineups[0]?.id || '')
   const [targetStep, setTargetStep] = useState<number>(initStep)
 
   // Tool & Annotation Canvas State
-  const [activeTool, setActiveTool] = useState<VisualAnnotationTool>('red-crosshair')
-  const [activeColor, setActiveColor] = useState<AnnotationColorKey>('red')
+  const [activeTool, setActiveTool] = useState<VisualAnnotationTool>('yellow-crosshair')
+  const [activeColor, setActiveColor] = useState<AnnotationColorKey>('yellow')
   const [draftLabel, setDraftLabel] = useState('Aim Corner')
   const [annotations, setAnnotations] = useState<AnnotationItem[]>([])
   const [undoStack, setUndoStack] = useState<AnnotationItem[][]>([])
@@ -124,7 +125,6 @@ export function AnnotatedScreenshotEditor() {
     origY2?: number
   } | null>(null)
 
-  const allLineups = useMemo(() => [...getUserLineups(), ...VERIFIED_LINEUPS], [])
   const selectedMapObj = useMemo(() => db.maps.find((m) => m.displayName === mapName) ?? db.maps[0], [db.maps, mapName])
 
   useEffect(() => {
@@ -194,7 +194,10 @@ export function AnnotatedScreenshotEditor() {
       y: pt.y,
       ...(isTwoPointTool(activeTool) ? { x2: Math.min(96, pt.x + 12), y2: Math.max(4, pt.y - 10) } : {}),
       ...(activeTool === 'trajectory-path' ? { cx: Math.min(96, pt.x + 6), cy: Math.max(4, pt.y - 14) } : {}),
-      ...(activeTool === 'red-crosshair' || activeTool === 'green-landing' || activeTool === 'highlight-zone'
+      ...(activeTool === 'red-crosshair' ||
+      activeTool === 'yellow-crosshair' ||
+      activeTool === 'green-landing' ||
+      activeTool === 'highlight-zone'
         ? { radius: activeTool === 'highlight-zone' ? 7 : 4.5 }
         : {}),
       ...(activeTool === 'step-number' ? { stepNumber: nextStepNumber } : {}),
@@ -348,7 +351,8 @@ export function AnnotatedScreenshotEditor() {
         updatedAt: new Date().toISOString(),
         note: instructions,
       })
-      pushToast(`Saved annotated screenshot onto ${targetType === 'lineup' ? 'Lineup' : 'Sentinel Setup'} Step ${targetStep}!`, 'success')
+      window.dispatchEvent(new CustomEvent(CONTENT_STORE_EVENT))
+      pushToast(`Saved optimized WebP/annotated screenshot onto ${targetType === 'lineup' ? 'Lineup' : 'Sentinel Setup'} Step ${targetStep}!`, 'success')
       return
     }
 
@@ -370,21 +374,27 @@ export function AnnotatedScreenshotEditor() {
     setSavedProjects(refreshed)
 
     // Also publish a matching community lineup entry if map-based so users find it immediately in Lineup Library
-    const startPt = annotations.find((a) => a.tool === 'start-marker')
+    const startPt = annotations.find((a) => a.tool === 'start-marker' || a.tool === 'red-circle')
     const landPt = annotations.find((a) => a.tool === 'green-landing')
     if (startPt && landPt) {
       const lineupEntry: TacticalLineup = {
         id: `annotated-${project.id}`,
         title: project.title,
         agentName,
-        abilityName: annotations.find((a) => a.tool === 'utility-marker')?.label || 'Custom Utility',
+        abilityName:
+          annotations.find((a) => a.tool === 'utility-marker' || a.tool === 'blue-marker')?.label || 'Custom Utility',
         abilitySlot: 'Ability1',
         mapName,
         site,
         type: 'Attack',
+        side: 'Attack',
+        executionType: 'Execute',
         difficulty: 'Medium',
-        startingPosition: startPt.label || 'Annotated Standing Marker',
-        crosshairPlacement: annotations.find((a) => a.tool === 'red-crosshair')?.label || 'See Annotated Guide',
+        startingPosition: startPt.label || 'Annotated Starting Circle',
+        facingDirection: 'Per annotated red directional arrow',
+        crosshairPlacement:
+          annotations.find((a) => a.tool === 'red-crosshair' || a.tool === 'yellow-crosshair')?.label ||
+          'See Annotated Guide',
         aimReference: project.instructions,
         movementInstruction: `${annotations.length} visual annotations attached`,
         landingLocation: landPt.label || `Site ${site} Landing Zone`,
@@ -396,6 +406,7 @@ export function AnnotatedScreenshotEditor() {
         createdAt: project.createdAt,
       }
       addUserLineup(lineupEntry)
+      window.dispatchEvent(new CustomEvent(CONTENT_STORE_EVENT))
     }
 
     pushToast('Annotated guide saved cleanly to Studio Library!', 'success')
@@ -474,7 +485,7 @@ export function AnnotatedScreenshotEditor() {
           ctx.stroke()
           ctx.restore()
           drawHead(cx, cy, x2, y2, color)
-        } else if (a.tool === 'red-crosshair') {
+        } else if (a.tool === 'red-crosshair' || a.tool === 'yellow-crosshair') {
           const cx = px(a.x)
           const cy = py(a.y)
           const r = ((a.radius ?? 4.5) / 100) * Math.min(W, H)
@@ -513,12 +524,21 @@ export function AnnotatedScreenshotEditor() {
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
           ctx.fillText(String(a.stepNumber ?? 1), cx, cy)
-        } else if (a.tool === 'start-marker' || a.tool === 'utility-marker') {
+        } else if (
+          a.tool === 'start-marker' ||
+          a.tool === 'red-circle' ||
+          a.tool === 'utility-marker' ||
+          a.tool === 'blue-marker'
+        ) {
           const cx = px(a.x)
           const cy = py(a.y)
           ctx.beginPath()
           ctx.arc(cx, cy, 14, 0, Math.PI * 2)
-          ctx.fill()
+          if (a.tool === 'start-marker' || a.tool === 'red-circle') {
+            ctx.stroke()
+          } else {
+            ctx.fill()
+          }
         }
 
         if (a.label && a.tool !== 'step-number') {
@@ -650,7 +670,7 @@ export function AnnotatedScreenshotEditor() {
                   onChange={(e) => setTargetId(e.target.value)}
                   className="w-full rounded-lg bg-[#090b10] border border-white/15 px-3 py-2 text-white"
                 >
-                  {SENTINEL_SETUPS.map((s) => (
+                  {allSetups.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.agentName} • {s.mapName} ({s.site}) — {s.title}
                     </option>
@@ -892,6 +912,7 @@ export function AnnotatedScreenshotEditor() {
                 </label>
               )}
               {(selectedAnnotation.tool === 'red-crosshair' ||
+                selectedAnnotation.tool === 'yellow-crosshair' ||
                 selectedAnnotation.tool === 'green-landing' ||
                 selectedAnnotation.tool === 'highlight-zone') && (
                 <label className="block space-y-1">

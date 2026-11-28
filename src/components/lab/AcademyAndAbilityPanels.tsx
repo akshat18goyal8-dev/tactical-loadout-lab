@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, BookOpen, Heart, MapPin, Shield, ShieldAlert, Sparkles, Swords, Target, Zap } from 'lucide-react'
 import { useGameData } from '../../context/GameDataContext'
 import { AGENT_META, getAgentTutorial } from '../../data/agentMeta'
-import { VERIFIED_LINEUPS } from '../../data/lineupsData'
-import { SENTINEL_SETUPS } from '../../data/sentinelSetupsData'
+import { getMergedLineups, getMergedSentinelSetups } from '../../services/contentStore'
 import type { Agent, AgentRoleName } from '../../types/game'
 import type { TutorialLevel } from '../../types/lab'
 import { RoleBadge, TacticalCard } from '../layout/TacticalCard'
@@ -32,11 +31,11 @@ export function AgentAcademyPanel({ initialAgentName }: { initialAgentName?: str
 
   const tutorial = useMemo(() => getAgentTutorial(activeAgent), [activeAgent])
   const agentLineups = useMemo(
-    () => VERIFIED_LINEUPS.filter((l) => l.agentName === activeAgent.displayName),
+    () => getMergedLineups().filter((l) => l.agentName === activeAgent.displayName),
     [activeAgent.displayName],
   )
   const agentSetups = useMemo(
-    () => SENTINEL_SETUPS.filter((s) => s.agentName === activeAgent.displayName),
+    () => getMergedSentinelSetups().filter((s) => s.agentName === activeAgent.displayName),
     [activeAgent.displayName],
   )
 

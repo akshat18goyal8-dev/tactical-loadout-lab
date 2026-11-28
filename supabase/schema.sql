@@ -135,3 +135,34 @@ create policy "Manage own blocks" on public.user_blocks
 -- Enable Realtime on chat_messages & profiles
 alter publication supabase_realtime add table public.chat_messages;
 alter publication supabase_realtime add table public.profiles;
+
+-- 5. OPTIONAL AUTHORIZED LINEUP & SENTINEL CONTENT STORE (FOR CLOUD ADMIN SYNC)
+create table if not exists public.tactical_content_entries (
+  id text primary key,
+  kind text not null check (kind in ('lineup', 'setup')),
+  agent_name text not null,
+  map_name text not null,
+  site text not null,
+  payload jsonb not null,
+  source_url text default '',
+  creator_attribution text not null,
+  license_info text not null,
+  verification_date date,
+  verified boolean not null default false,
+  created_by uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.tactical_content_entries enable row level security;
+
+create policy "Public read tactical content" on public.tactical_content_entries
+  for select using (true);
+
+create policy "Authenticated insert own tactical content" on public.tactical_content_entries
+  for insert with check (auth.uid() = created_by);
+
+create policy "Author update own tactical content" on public.tactical_content_entries
+  for update using (auth.uid() = created_by);
+
+create policy "Author delete own tactical content" on public.tactical_content_entries
+  for delete using (auth.uid() = created_by);

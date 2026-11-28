@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BookOpen, Compass, Crosshair, FlaskConical, ImagePlus, Layers, MapPin, Shield, Sparkles, Zap } from 'lucide-react'
+import { BookOpen, Compass, Crosshair, Database, FlaskConical, ImagePlus, Layers, MapPin, Shield, Sparkles, Zap } from 'lucide-react'
 import { AgentAcademyPanel, AbilityLabPanel, NewAgentLearningPanel } from '../components/lab/AcademyAndAbilityPanels'
 import { AnnotatedScreenshotEditor } from '../components/lab/AnnotatedScreenshotEditor'
+import { LabAdminDashboard } from '../components/lab/LabAdminDashboard'
 import { LineupLibraryPanel, MapStrategiesPanel } from '../components/lab/LineupsAndMapsPanels'
 import { SentinelAcademyPanel } from '../components/lab/SentinelAcademyPanel'
 import { TeamSynergyPanel, WeaponLabPanel } from '../components/lab/SynergyAndWeaponPanels'
@@ -13,6 +14,7 @@ type LabTab =
   | 'lineups'
   | 'sentinels'
   | 'editor'
+  | 'admin'
   | 'maps'
   | 'synergy'
   | 'weapons'
@@ -24,6 +26,7 @@ const TABS: { id: LabTab; label: string; icon: React.ComponentType<{ className?:
   { id: 'lineups', label: 'Lineup Library', icon: MapPin },
   { id: 'sentinels', label: 'Sentinel Academy', icon: Shield },
   { id: 'editor', label: 'Screenshot Studio', icon: ImagePlus },
+  { id: 'admin', label: 'Admin Manager', icon: Database },
   { id: 'maps', label: 'Map Strategies', icon: Compass },
   { id: 'synergy', label: 'Team Synergy', icon: Layers },
   { id: 'weapons', label: 'Weapon Lab', icon: Crosshair },
@@ -92,6 +95,7 @@ export function ValorantLabPage() {
         {activeTab === 'lineups' && <LineupLibraryPanel />}
         {activeTab === 'sentinels' && <SentinelAcademyPanel />}
         {activeTab === 'editor' && <AnnotatedScreenshotEditor />}
+        {activeTab === 'admin' && <LabAdminDashboard />}
         {activeTab === 'maps' && <MapStrategiesPanel initialMapName={initialMap} />}
         {activeTab === 'synergy' && <TeamSynergyPanel />}
         {activeTab === 'weapons' && <WeaponLabPanel initialWeaponName={initialWeapon} />}
